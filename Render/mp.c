@@ -320,6 +320,11 @@ static void update_codes(void) {
 
 int mp_host(int world, double ox, double oy, const char *label) {
     pthread_t th;
+#ifdef __EMSCRIPTEN__
+    (void)th; (void)world; (void)ox; (void)oy; (void)label;
+    snprintf(M.status, sizeof(M.status), "Online play needs a direct network connection: use the PC, Android or iPad version.");
+    return 0;
+#endif
     mp_leave();
     us_init();
     M.sock = us_open(MP_PORT, 1);
@@ -338,6 +343,11 @@ int mp_host(int world, double ox, double oy, const char *label) {
 }
 
 int mp_join(uint32_t ip, int port) {
+#ifdef __EMSCRIPTEN__
+    (void)ip; (void)port;
+    snprintf(M.status, sizeof(M.status), "Online play needs a direct network connection: use the PC, Android or iPad version.");
+    return 0;
+#endif
     mp_leave();
     us_init();
     M.sock = us_open(0, 0);

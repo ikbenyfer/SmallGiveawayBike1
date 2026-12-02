@@ -278,6 +278,63 @@ jobs:
           name: SmallGiveawayBike1-Windows
           path: SmallGiveawayBike1-Windows.zip
 
+  web:
+    name: Webversie (WebAssembly + WebGL, voor Google Sites)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git
+          ./emsdk/emsdk install 3.1.74
+          ./emsdk/emsdk activate 3.1.74
+
+      - name: Plaatjes en lettertype
+        run: |
+          python3 -m pip install --quiet pillow
+          sudo apt-get install -y fonts-dejavu-core || true
+          mkdir -p webdata
+          python3 tools/linux_assets.py webdata
+          cp Resources/sfx_*.wav Resources/vo_*.mp3 Resources/music.mp3 Resources/nl_hb.pak Resources/nl_hb_map.txt webdata/
+          du -sh webdata
+
+      - name: Compileren (emcc)
+        shell: bash
+        run: |
+          source ./emsdk/emsdk_env.sh
+          mkdir -p site
+          emcc -std=gnu99 -O2 -DNDEBUG -Wno-unused-parameter -Wno-misleading-indentation \
+            Game/*.c Render/*.c Win/main_win.c -o site/index.html \
+            --shell-file Web/shell.html \
+            -sUSE_SDL=2 -sUSE_SDL_MIXER=2 -sSDL2_MIXER_FORMATS='["mp3","wav"]' -sUSE_ZLIB=1 \
+            -sFULL_ES2=1 -sMIN_WEBGL_VERSION=1 -sMAX_WEBGL_VERSION=1 \
+            -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=256MB -sMAXIMUM_MEMORY=2GB -sSTACK_SIZE=8MB \
+            -sFETCH=1 -lidbfs.js -sFORCE_FILESYSTEM=1 \
+            -sEXPORTED_RUNTIME_METHODS='["FS","IDBFS","addRunDependency","removeRunDependency"]' \
+            --preload-file webdata@/data 2>&1 | tee web_compile.log
+          test -f site/index.wasm
+          ls -l site
+
+      - name: Pakket maken
+        run: |
+          cat > site/LEESMIJ.txt <<'TXT'
+          Small Giveaway Bike 1 - webversie (WebAssembly + WebGL)
+          ======================================================
+          Deze map is een website. Zet ALLE bestanden (index.html, index.js, index.wasm, index.data)
+          samen op een webserver, bijvoorbeeld GitHub Pages, en open index.html.
+          Dubbelklikken op index.html werkt NIET (browsers laden zo geen .wasm/.data).
+
+          In Google Sites: Invoegen > Insluiten > "Op URL" en plak het adres van deze pagina.
+          De game draait op de computer/telefoon van de bezoeker (processor, videokaart en geheugen).
+          TXT
+          cd site && zip -qr ../SmallGiveawayBike1-Web.zip . && cd .. && ls -l SmallGiveawayBike1-Web.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmallGiveawayBike1-Web
+          path: SmallGiveawayBike1-Web.zip
+
   linux:
     name: Linux-versie (x64, SDL2)
     runs-on: ubuntu-22.04

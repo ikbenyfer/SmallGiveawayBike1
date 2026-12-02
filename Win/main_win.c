@@ -2,7 +2,9 @@
  * WinHTTP (Windows) of libcurl (Linux, bouwen met -DSGB_LINUX_GL) voor de echte NL-kaart. Opslag in %APPDATA%\SmallGiveawayBike1.
  * Android (__ANDROID__): zelfde code met OpenGL ES 2, touch, bestanden uit de APK-assets en HTTP via Java (SGBActivity.httpGet).
  * Nintendo Switch (__SWITCH__, homebrew .nro via devkitPro/libnx): OpenGL ES 2 (mesa), Joy-Cons, touchscreen,
- * bestanden uit romfs:/, opslag in sdmc:/switch/SmallGiveawayBike1, HTTP via libcurl. */
+ * bestanden uit romfs:/, opslag in sdmc:/switch/SmallGiveawayBike1, HTTP via libcurl.
+ * Web (__EMSCRIPTEN__, v7.2.0): WebAssembly + WebGL in de browser; draait op de processor, videokaart en het
+ * geheugen van de bezoeker. Bestanden in /data (meegeladen), saves in /save (IndexedDB), HTTP via fetch. */
 #ifdef _WIN32
 #include "glwin.h"
 #include <winhttp.h>
@@ -16,6 +18,9 @@
 #ifdef __ANDROID__
 #include <jni.h>
 #include <android/log.h>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#include <emscripten/fetch.h>
 #else
 #include <curl/curl.h>
 #endif
@@ -124,6 +129,9 @@ int plat_write_file(const char *name, const char *data, long len) {
     if (!f) return 0;
     fwrite(data, 1, (size_t)len, f);
     fclose(f);
+#ifdef __EMSCRIPTEN__
+    EM_ASM(if (!Module.sgbSyncT) Module.sgbSyncT = setTimeout(function () { Module.sgbSyncT = 0; FS.syncfs(false, function () {}); }, 400););
+#endif
     return 1;
 }
 
@@ -409,6 +417,19 @@ static void *http_thread(void *arg) {
     InterlockedExchange(&r->state, ok ? 2 : 3);
     return NULL;
 }
+#elif defined(__EMSCRIPTEN__)
+static void fetch_done(emscripten_fetch_t *f) {
+    Req *r = (Req *)f->userData;
+    int ok = f->status == 200 && f->numBytes > 0;
+    if (ok) {
+        r->data = (char *)malloc((size_t)f->numBytes + 1);
+        if (r->data) { memcpy(r->data, f->data, (size_t)f->numBytes); r->data[f->numBytes] = 0; r->len = (long)f->numBytes; }
+        else ok = 0;
+    }
+    plat_log("NET %s: http %d, %ld bytes", ok ? "ok" : "fout", (int)f->status, ok ? r->len : 0L);
+    r->state = ok ? 2 : 3;
+    emscripten_fetch_close(f);
+}
 #elif !defined(_WIN32)
 typedef struct { char *buf; long len, cap; } CurlBuf;
 static size_t curl_write(char *p, size_t sz, size_t n, void *ud) {
@@ -508,6 +529,17 @@ int plat_http_start(const char *url) {
                 if (!h) { reqs[k].state = 0; return -1; }
                 CloseHandle(h);
             }
+#elif defined(__EMSCRIPTEN__)
+            {
+                emscripten_fetch_attr_t a;
+                emscripten_fetch_attr_init(&a);
+                strcpy(a.requestMethod, "GET");
+                a.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY;
+                a.onsuccess = fetch_done;
+                a.onerror = fetch_done;
+                a.userData = &reqs[k];
+                emscripten_fetch(&a, reqs[k].url);
+            }
 #else
             {
                 pthread_t th;
@@ -573,17 +605,142 @@ static void pad_poll(void) {
 
 static void *getproc(const char *n) { return SDL_GL_GetProcAddress(n); }
 
-#if defined(__ANDROID__) || defined(__SWITCH__)
+#if defined(__ANDROID__) || defined(__SWITCH__) || defined(__EMSCRIPTEN__)
 #define SGB_TOUCH 1
 static int g_scrW = 1, g_scrH = 1, g_vx, g_vy, g_vw = 1, g_vh = 1;   /* scherm en 4:3-beeld in pixels */
 #endif
 
+/* v7.2.0: een beeld van de hoofdlus (op het web roept de browser dit elk beeld aan) */
+static SDL_Window *g_win;
+static int g_running = 1, g_fullscreen;
+
+static void main_iter(void) {
+    Input keys;
+        SDL_Event e;
+        int mdx = 0, mdy = 0;
+        static int edgeJump, edgeAction, edgeSwitch;
+        while (SDL_PollEvent(&e)) {
+            switch (e.type) {
+            case SDL_QUIT: g_running = 0; break;
+            case SDL_CONTROLLERDEVICEADDED: pad_open_first(); break;
+            case SDL_CONTROLLERDEVICEREMOVED: if (pad && !SDL_GameControllerGetAttached(pad)) { SDL_GameControllerClose(pad); pad = NULL; pad_open_first(); } break;
+            case SDL_KEYDOWN:
+                if (e.key.repeat) break;
+                if (fe_bind_waiting()) {   /* CONTROLS: deze toets koppelen (Esc = annuleren) */
+                    if (e.key.keysym.sym == SDLK_ESCAPE) fe_key_command(FE_CMD_BACK);
+                    else fe_raw_key((int)e.key.keysym.scancode);
+                    break;
+                }
+                {
+                    int sc = (int)e.key.keysym.scancode;
+                    if (sc == fe_key_bind(KA_JUMP)) edgeJump = 1;
+                    if (sc == fe_key_bind(KA_ACTION) || e.key.keysym.sym == SDLK_RETURN) edgeAction = 1;
+                    if (sc == fe_key_bind(KA_SWITCH)) edgeSwitch = 1;
+                    if (sc == fe_key_bind(KA_MAP) || e.key.keysym.sym == SDLK_TAB) fe_key_command(FE_CMD_MAP);
+                }
+                switch (e.key.keysym.sym) {
+                case SDLK_ESCAPE: fe_key_command(FE_CMD_BACK); break;
+                case SDLK_AC_BACK: fe_key_command(FE_CMD_BACK); break;
+                case SDLK_BACKSPACE: fe_text_char(8); break;
+                case SDLK_F11:
+                    g_fullscreen = !g_fullscreen;
+                    SDL_SetWindowFullscreen(g_win, g_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                    break;
+                default: break;
+                }
+                if (e.key.keysym.sym == SDLK_RETURN) fe_text_char(13);
+                break;
+            case SDL_TEXTINPUT: fe_text_char((unsigned char)e.text.text[0]); break;
+            case SDL_MOUSEMOTION:
+                if (SDL_GetRelativeMouseMode()) { mdx += e.motion.xrel; mdy += e.motion.yrel; }
+                else if (e.motion.state & SDL_BUTTON_LMASK) {
+                    int ww, wh; SDL_GetWindowSize(g_win, &ww, &wh);
+                    fe_touch(1, TOUCH_MOVE, e.motion.x * (float)fe_ui_width() / ww, e.motion.y * 768.0f / wh);
+                }
+                break;
+            case SDL_MOUSEBUTTONDOWN:
+            case SDL_MOUSEBUTTONUP:
+                if (e.button.button == SDL_BUTTON_LEFT && !SDL_GetRelativeMouseMode()) {
+                    int ww, wh; SDL_GetWindowSize(g_win, &ww, &wh);
+                    fe_touch(1, e.type == SDL_MOUSEBUTTONDOWN ? TOUCH_BEGIN : TOUCH_END, e.button.x * (float)fe_ui_width() / ww, e.button.y * 768.0f / wh);
+                }
+                break;
+            case SDL_MOUSEWHEEL: fe_mouse_wheel((float)e.wheel.y); break;
+#ifdef SGB_TOUCH
+            case SDL_FINGERDOWN:
+            case SDL_FINGERMOTION:
+            case SDL_FINGERUP: {
+                /* genormaliseerd (0..1 over het hele scherm) -> UI-coordinaten (breedte fe_ui_width, hoogte 768) */
+                float lx = (e.tfinger.x * (float)g_scrW - (float)g_vx) * (float)fe_ui_width() / (float)(g_vw > 0 ? g_vw : 1);
+                float ly = (e.tfinger.y * (float)g_scrH - (float)g_vy) * 768.0f / (float)(g_vh > 0 ? g_vh : 1);
+                int ph = e.type == SDL_FINGERDOWN ? TOUCH_BEGIN : e.type == SDL_FINGERUP ? TOUCH_END : TOUCH_MOVE;
+                fe_touch((long)e.tfinger.fingerId + 1, ph, lx, ly);
+                break;
+            }
+            case SDL_APP_WILLENTERBACKGROUND: fe_background(); break;
+#endif
+            case SDL_WINDOWEVENT:
+                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) fe_background();
+                break;
+            default: break;
+            }
+        }
+        {
+            const Uint8 *k = SDL_GetKeyboardState(NULL);
+            Uint32 mb = SDL_GetMouseState(NULL, NULL);
+            int rel = fe_wants_mouse();
+            memset(&keys, 0, sizeof(keys));
+            int kf = fe_key_bind(KA_FWD), kb = fe_key_bind(KA_BACK), kl = fe_key_bind(KA_LEFT), kr = fe_key_bind(KA_RIGHT);
+            keys.mx = (float)((k[kr] || k[SDL_SCANCODE_RIGHT]) - (k[kl] || k[SDL_SCANCODE_LEFT]));
+            keys.my = (float)((k[kf] || k[SDL_SCANCODE_UP]) - (k[kb] || k[SDL_SCANCODE_DOWN]));
+            keys.gas = k[kf] || k[SDL_SCANCODE_UP];
+            keys.brake = k[kb] || k[SDL_SCANCODE_DOWN];
+            keys.run = k[fe_key_bind(KA_RUN)];   /* rennen */
+            keys.fire = (rel && (mb & SDL_BUTTON_LMASK)) || k[fe_key_bind(KA_FIRE)];
+            keys.jumpPressed = edgeJump; keys.actionPressed = edgeAction; keys.switchPressed = edgeSwitch;
+            keys.jump = k[fe_key_bind(KA_JUMP)];   /* v6.0.1: vasthouden = handrem */
+            keys.up = k[SDL_SCANCODE_R] || k[SDL_SCANCODE_PAGEUP];      /* v6.0.3: opstijgen */
+            keys.down = k[SDL_SCANCODE_F] || k[SDL_SCANCODE_PAGEDOWN];  /* v6.0.3: dalen */
+            edgeJump = edgeAction = edgeSwitch = 0;
+            if ((SDL_bool)rel != SDL_GetRelativeMouseMode()) SDL_SetRelativeMouseMode(rel ? SDL_TRUE : SDL_FALSE);
+            {   /* alleen bij een wijziging (op Android opent/sluit dit het schermtoetsenbord) */
+                static int textOn = -1;
+                int tw = fe_text_wanted() ? 1 : 0;
+                if (tw != textOn) { if (tw) SDL_StartTextInput(); else SDL_StopTextInput(); textOn = tw; }
+            }
+            fe_key_input(&keys);
+            if (mdx || mdy) fe_mouse_look((float)mdx, (float)mdy);
+        }
+        {
+            int dw, dh;
+            SDL_GL_GetDrawableSize(g_win, &dw, &dh);
+#ifdef SGB_TOUCH
+            {   /* breedbeeld vult het hele scherm; smaller dan 4:3 (zelden) krijgt randen boven en onder */
+                int vw = dw, vh = dh;
+                if (dw * 3 < dh * 4) vh = dw * 3 / 4;
+                g_scrW = dw; g_scrH = dh; g_vw = vw; g_vh = vh; g_vx = (dw - vw) / 2; g_vy = (dh - vh) / 2;
+                fe_set_viewport_origin(g_vx, g_vy);
+                fe_resize_viewport(vw, vh);
+            }
+#else
+            fe_resize_viewport(dw, dh);
+#endif
+        }
+        pad_poll();
+        fe_frame(plat_time());
+        SDL_GL_SwapWindow(g_win);
+        if (g_autotestDone && g_autotest) { static int quitT; if (++quitT > 90) g_running = 0; }
+        if (fe_should_quit()) g_running = 0;
+#ifdef __EMSCRIPTEN__
+    if (!g_running) { g_running = 1; }   /* stoppen kan in de browser niet: gewoon doorgaan */
+#endif
+}
+
 int main(int argc, char **argv) {
     SDL_Window *win;
     SDL_GLContext ctx;
-    int i, running = 1, W = 1280, H = 720, fullscreen = 0;   /* 16:9-venster; elk formaat werkt (vergroten, F11) */
+    int i, W = 1280, H = 720, fullscreen = 0;   /* 16:9-venster; elk formaat werkt (vergroten, F11) */
     char exe[MAX_PATH], *slash;
-    Input keys;
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--autotest") == 0) g_autotest = 1;
         if (strcmp(argv[i], "--mptest-host") == 0) fe_set_mptest(1);
@@ -602,6 +759,10 @@ int main(int argc, char **argv) {
     curl_global_init(CURL_GLOBAL_DEFAULT);
     snprintf(exe, sizeof(exe), "romfs:");
     slash = NULL;
+#elif defined(__EMSCRIPTEN__)
+    snprintf(exe, sizeof(exe), "/x");   /* data = /data (meegeladen pakket) */
+    slash = NULL;
+    snprintf(exe, sizeof(exe), "%s", "");
 #else
     {
         ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
@@ -625,6 +786,8 @@ int main(int argc, char **argv) {
         snprintf(BASE, sizeof(BASE), "%s", ip ? ip : ".");
 #elif defined(__SWITCH__)
         snprintf(BASE, sizeof(BASE), "sdmc:/switch/SmallGiveawayBike1");
+#elif defined(__EMSCRIPTEN__)
+        snprintf(BASE, sizeof(BASE), "/save");   /* IndexedDB van de browser (zie web/shell.html) */
 #else
         const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
         if (xdg && xdg[0]) snprintf(BASE, sizeof(BASE), "%s/SmallGiveawayBike1", xdg);
@@ -657,6 +820,22 @@ int main(int argc, char **argv) {
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     win = SDL_CreateWindow("Small Giveaway Bike 1", 0, 0, 1280, 720, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN);
+    (void)W; (void)H;
+#elif defined(__EMSCRIPTEN__)
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");   /* een vinger is geen muisklik (anders dubbel) */
+    SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    {   /* venster = de pagina (of het iframe in Google Sites); SDL volgt het als de pagina van grootte verandert.
+         * Scherp (hoge pixeldichtheid) op een laptop/pc; op een telefoon gewone pixels, anders wordt het te zwaar. */
+        int cw = EM_ASM_INT(return Math.max(320, window.innerWidth););
+        int ch = EM_ASM_INT(return Math.max(240, window.innerHeight););
+        int phone = EM_ASM_INT(return (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ? 1 : 0;);
+        win = SDL_CreateWindow("Small Giveaway Bike 1", 0, 0, cw, ch, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | (phone ? 0 : SDL_WINDOW_ALLOW_HIGHDPI));
+    }
     (void)W; (void)H;
 #elif defined(__ANDROID__)
     android_jni_init();
@@ -721,7 +900,10 @@ int main(int argc, char **argv) {
     }
     SDL_GL_SetSwapInterval(1);
     plat_log("GL: %s / %s", glGetString(GL_RENDERER), glGetString(GL_VERSION));
-#ifdef SGB_TOUCH
+#if defined(__EMSCRIPTEN__)
+    /* web: telefoon/tablet (grove aanwijzer) = touch-knoppen, laptop/pc = toetsenbord en muis */
+    fe_set_desktop(EM_ASM_INT(return (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ? 0 : 1;));
+#elif defined(SGB_TOUCH)
     fe_set_desktop(0);   /* touch-knoppen op het scherm (verdwijnen zodra je een controller gebruikt) */
 #else
     fe_set_desktop(1);
@@ -734,127 +916,17 @@ int main(int argc, char **argv) {
     }
     pad_open_first();
 
-    while (running) {
-        SDL_Event e;
-        int mdx = 0, mdy = 0;
-        static int edgeJump, edgeAction, edgeSwitch;
-        while (SDL_PollEvent(&e)) {
-            switch (e.type) {
-            case SDL_QUIT: running = 0; break;
-            case SDL_CONTROLLERDEVICEADDED: pad_open_first(); break;
-            case SDL_CONTROLLERDEVICEREMOVED: if (pad && !SDL_GameControllerGetAttached(pad)) { SDL_GameControllerClose(pad); pad = NULL; pad_open_first(); } break;
-            case SDL_KEYDOWN:
-                if (e.key.repeat) break;
-                if (fe_bind_waiting()) {   /* CONTROLS: deze toets koppelen (Esc = annuleren) */
-                    if (e.key.keysym.sym == SDLK_ESCAPE) fe_key_command(FE_CMD_BACK);
-                    else fe_raw_key((int)e.key.keysym.scancode);
-                    break;
-                }
-                {
-                    int sc = (int)e.key.keysym.scancode;
-                    if (sc == fe_key_bind(KA_JUMP)) edgeJump = 1;
-                    if (sc == fe_key_bind(KA_ACTION) || e.key.keysym.sym == SDLK_RETURN) edgeAction = 1;
-                    if (sc == fe_key_bind(KA_SWITCH)) edgeSwitch = 1;
-                    if (sc == fe_key_bind(KA_MAP) || e.key.keysym.sym == SDLK_TAB) fe_key_command(FE_CMD_MAP);
-                }
-                switch (e.key.keysym.sym) {
-                case SDLK_ESCAPE: fe_key_command(FE_CMD_BACK); break;
-                case SDLK_AC_BACK: fe_key_command(FE_CMD_BACK); break;
-                case SDLK_BACKSPACE: fe_text_char(8); break;
-                case SDLK_F11:
-                    fullscreen = !fullscreen;
-                    SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-                    break;
-                default: break;
-                }
-                if (e.key.keysym.sym == SDLK_RETURN) fe_text_char(13);
-                break;
-            case SDL_TEXTINPUT: fe_text_char((unsigned char)e.text.text[0]); break;
-            case SDL_MOUSEMOTION:
-                if (SDL_GetRelativeMouseMode()) { mdx += e.motion.xrel; mdy += e.motion.yrel; }
-                else if (e.motion.state & SDL_BUTTON_LMASK) {
-                    int ww, wh; SDL_GetWindowSize(win, &ww, &wh);
-                    fe_touch(1, TOUCH_MOVE, e.motion.x * (float)fe_ui_width() / ww, e.motion.y * 768.0f / wh);
-                }
-                break;
-            case SDL_MOUSEBUTTONDOWN:
-            case SDL_MOUSEBUTTONUP:
-                if (e.button.button == SDL_BUTTON_LEFT && !SDL_GetRelativeMouseMode()) {
-                    int ww, wh; SDL_GetWindowSize(win, &ww, &wh);
-                    fe_touch(1, e.type == SDL_MOUSEBUTTONDOWN ? TOUCH_BEGIN : TOUCH_END, e.button.x * (float)fe_ui_width() / ww, e.button.y * 768.0f / wh);
-                }
-                break;
-            case SDL_MOUSEWHEEL: fe_mouse_wheel((float)e.wheel.y); break;
-#ifdef SGB_TOUCH
-            case SDL_FINGERDOWN:
-            case SDL_FINGERMOTION:
-            case SDL_FINGERUP: {
-                /* genormaliseerd (0..1 over het hele scherm) -> UI-coordinaten (breedte fe_ui_width, hoogte 768) */
-                float lx = (e.tfinger.x * (float)g_scrW - (float)g_vx) * (float)fe_ui_width() / (float)(g_vw > 0 ? g_vw : 1);
-                float ly = (e.tfinger.y * (float)g_scrH - (float)g_vy) * 768.0f / (float)(g_vh > 0 ? g_vh : 1);
-                int ph = e.type == SDL_FINGERDOWN ? TOUCH_BEGIN : e.type == SDL_FINGERUP ? TOUCH_END : TOUCH_MOVE;
-                fe_touch((long)e.tfinger.fingerId + 1, ph, lx, ly);
-                break;
-            }
-            case SDL_APP_WILLENTERBACKGROUND: fe_background(); break;
-#endif
-            case SDL_WINDOWEVENT:
-                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) fe_background();
-                break;
-            default: break;
-            }
-        }
-        {
-            const Uint8 *k = SDL_GetKeyboardState(NULL);
-            Uint32 mb = SDL_GetMouseState(NULL, NULL);
-            int rel = fe_wants_mouse();
-            memset(&keys, 0, sizeof(keys));
-            int kf = fe_key_bind(KA_FWD), kb = fe_key_bind(KA_BACK), kl = fe_key_bind(KA_LEFT), kr = fe_key_bind(KA_RIGHT);
-            keys.mx = (float)((k[kr] || k[SDL_SCANCODE_RIGHT]) - (k[kl] || k[SDL_SCANCODE_LEFT]));
-            keys.my = (float)((k[kf] || k[SDL_SCANCODE_UP]) - (k[kb] || k[SDL_SCANCODE_DOWN]));
-            keys.gas = k[kf] || k[SDL_SCANCODE_UP];
-            keys.brake = k[kb] || k[SDL_SCANCODE_DOWN];
-            keys.run = k[fe_key_bind(KA_RUN)];   /* rennen */
-            keys.fire = (rel && (mb & SDL_BUTTON_LMASK)) || k[fe_key_bind(KA_FIRE)];
-            keys.jumpPressed = edgeJump; keys.actionPressed = edgeAction; keys.switchPressed = edgeSwitch;
-            keys.jump = k[fe_key_bind(KA_JUMP)];   /* v6.0.1: vasthouden = handrem */
-            keys.up = k[SDL_SCANCODE_R] || k[SDL_SCANCODE_PAGEUP];      /* v6.0.3: opstijgen */
-            keys.down = k[SDL_SCANCODE_F] || k[SDL_SCANCODE_PAGEDOWN];  /* v6.0.3: dalen */
-            edgeJump = edgeAction = edgeSwitch = 0;
-            if ((SDL_bool)rel != SDL_GetRelativeMouseMode()) SDL_SetRelativeMouseMode(rel ? SDL_TRUE : SDL_FALSE);
-            {   /* alleen bij een wijziging (op Android opent/sluit dit het schermtoetsenbord) */
-                static int textOn = -1;
-                int tw = fe_text_wanted() ? 1 : 0;
-                if (tw != textOn) { if (tw) SDL_StartTextInput(); else SDL_StopTextInput(); textOn = tw; }
-            }
-            fe_key_input(&keys);
-            if (mdx || mdy) fe_mouse_look((float)mdx, (float)mdy);
-        }
-        {
-            int dw, dh;
-            SDL_GL_GetDrawableSize(win, &dw, &dh);
-#ifdef SGB_TOUCH
-            {   /* breedbeeld vult het hele scherm; smaller dan 4:3 (zelden) krijgt randen boven en onder */
-                int vw = dw, vh = dh;
-                if (dw * 3 < dh * 4) vh = dw * 3 / 4;
-                g_scrW = dw; g_scrH = dh; g_vw = vw; g_vh = vh; g_vx = (dw - vw) / 2; g_vy = (dh - vh) / 2;
-                fe_set_viewport_origin(g_vx, g_vy);
-                fe_resize_viewport(vw, vh);
-            }
+    g_win = win;
+    g_fullscreen = fullscreen;
+#ifdef __EMSCRIPTEN__
+    emscripten_set_main_loop(main_iter, 0, 1);   /* komt niet terug */
 #else
-            fe_resize_viewport(dw, dh);
+    while (g_running) main_iter();
 #endif
-        }
-        pad_poll();
-        fe_frame(plat_time());
-        SDL_GL_SwapWindow(win);
-        if (g_autotestDone && g_autotest) { static int quitT; if (++quitT > 90) running = 0; }
-        if (fe_should_quit()) running = 0;
-    }
     fe_background();
     Mix_CloseAudio();
     SDL_GL_DeleteContext(ctx);
-    SDL_DestroyWindow(win);
+    SDL_DestroyWindow(g_win);
     SDL_Quit();
 #ifdef __SWITCH__
     socketExit();

@@ -164,7 +164,12 @@ static void *worker(void *arg) {
 
 static int submit(Job *j) {
     int ok = 0;
-    if (!thStarted) { pthread_create(&th, NULL, worker, NULL); thStarted = 1; }
+    if (!thStarted) { thStarted = pthread_create(&th, NULL, worker, NULL) == 0 ? 1 : 2; }
+    if (thStarted == 2) {   /* v7.2.0: geen threads (browser): meteen hier uitvoeren */
+        run_job(j);
+        if (nout < QN) { qout[nout++] = j; return 1; }
+        return 0;
+    }
     pthread_mutex_lock(&mu);
     if (nin < QN) { qin[nin++] = j; ok = 1; pthread_cond_signal(&cv); }
     pthread_mutex_unlock(&mu);

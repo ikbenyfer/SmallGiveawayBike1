@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Small Giveaway Bike 1</title>
+<style>
+  :root { --bg: #0b0d12; --fg: #f2f2f2; --accent: #d8232a; --muted: #9aa0aa; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #canvas { display: block; width: 100vw; height: 100vh; outline: none; background: #000; }
+  #load { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: var(--bg); z-index: 5; padding: 16px; box-sizing: border-box; text-align: center; }
+  #load h1 { margin: 0; font-size: clamp(22px, 5vw, 40px); letter-spacing: 1px; }
+  #load h1 span { color: var(--accent); }
+  #bar { width: min(420px, 80vw); height: 10px; border-radius: 5px; background: #222630; overflow: hidden; }
+  #fill { width: 0; height: 100%; background: var(--accent); transition: width .2s; }
+  #status { color: var(--muted); font-size: 14px; min-height: 1.2em; }
+  #err { display: none; max-width: 560px; color: #ffb4b4; font-size: 15px; line-height: 1.4; }
+  .btns { position: fixed; top: 8px; right: 8px; display: flex; gap: 6px; z-index: 6; }
+  .btns button, .btns a { background: rgba(0,0,0,.55); color: var(--fg); border: 1px solid rgba(255,255,255,.25); border-radius: 8px;
+    font: 600 13px system-ui, sans-serif; padding: 6px 10px; cursor: pointer; text-decoration: none; }
+  .btns .hide { display: none; }
+</style>
+</head>
+<body>
+<div id="load">
+  <h1>SMALL <span>GIVEAWAY</span> BIKE 1</h1>
+  <div id="bar"><div id="fill"></div></div>
+  <div id="status">Laden...</div>
+  <div id="err"></div>
+</div>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div class="btns">
+  <a id="newtab" class="hide" href="#" target="_blank" rel="noopener">Openen in nieuw tabblad</a>
+  <button id="fs" type="button">Volledig scherm</button>
+</div>
+<script>
+  /* In een iframe (Google Sites): knop om de game in een eigen tabblad te openen (muis vastzetten werkt daar beter). */
+  (function () {
+    var framed = false;
+    try { framed = window.self !== window.top; } catch (e) { framed = true; }
+    var nt = document.getElementById('newtab');
+    if (framed) { nt.classList.remove('hide'); nt.href = location.href; }
+    document.getElementById('fs').onclick = function () {
+      var el = document.documentElement;
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (el.requestFullscreen) el.requestFullscreen().catch(function () {});
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      document.getElementById('canvas').focus();
+    };
+  })();
+
+  function sgbError(msg) {
+    var e = document.getElementById('err');
+    e.style.display = 'block';
+    e.textContent = msg;
+    document.getElementById('status').textContent = '';
+  }
+
+  /* WebGL nodig */
+  (function () {
+    var c = document.createElement('canvas');
+    if (!(c.getContext('webgl') || c.getContext('experimental-webgl')))
+      sgbError('Je browser of videokaart ondersteunt geen WebGL. Probeer Chrome, Edge, Firefox of Safari (nieuwste versie).');
+  })();
+
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    /* saves (instellingen, voortgang, NL-kaart) in de browser zelf: IndexedDB, blijft bewaard */
+    preRun: [function () {
+      Module.FS.mkdir('/save');
+      Module.FS.mount(Module.IDBFS || IDBFS, {}, '/save');
+      Module.addRunDependency('save');
+      Module.FS.syncfs(true, function (err) {
+        if (err) console.warn('opslag', err);
+        Module.removeRunDependency('save');
+      });
+    }],
+    print: function (t) { console.log(t); },
+    printErr: function (t) { console.warn(t); },
+    setStatus: function (t) {
+      var m = t && t.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
+      if (m) document.getElementById('fill').style.width = (100 * m[1] / m[2]).toFixed(1) + '%';
+      document.getElementById('status').textContent = t ? t.replace(/\(.*\)/, '').replace('Downloading data...', 'Downloaden...') : '';
+      if (!t) { document.getElementById('load').style.display = 'none'; document.getElementById('canvas').focus(); }
+    },
+    monitorRunDependencies: function (left) { if (!left) Module.setStatus(''); },
+    onAbort: function () { sgbError('Er ging iets mis (te weinig geheugen?). Herlaad de pagina, of zet GRAPHICS lager.'); }
+  };
+  window.addEventListener('beforeunload', function () { try { Module.FS.syncfs(false, function () {}); } catch (e) {} });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { try { Module.FS.syncfs(false, function () {}); } catch (e) {} } });
+  document.getElementById('canvas').addEventListener('webglcontextlost', function (e) {
+    e.preventDefault(); sgbError('De videokaart is even weggevallen. Herlaad de pagina.');
+  }, false);
+  /* het geluid mag pas na de eerste tik/klik starten (regel van browsers) */
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+    window.addEventListener(ev, function () {
+      try { if (Module.SDL2 && Module.SDL2.audioContext && Module.SDL2.audioContext.state !== 'running') Module.SDL2.audioContext.resume(); } catch (e) {}
+    }, { passive: true });
+  });
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
