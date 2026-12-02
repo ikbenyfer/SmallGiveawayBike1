@@ -14,6 +14,29 @@ Na elke wijziging op `main` maakt GitHub Actions automatisch een nieuwe release 
 - **Linux:** `SmallGiveawayBike1-Linux.tar.gz`
 - **Android:** `SmallGiveawayBike1-Android.apk`
 
+## v7.2.0: webversie (speel in de browser, ook in Google Sites)
+
+- **Nieuw: SmallGiveawayBike1-Web.zip.** Dezelfde game, omgezet naar WebAssembly + WebGL. Hij draait in de browser op de computer of telefoon van de speler: hun processor, videokaart en geheugen (tot 2 GB). Er is geen server nodig die meerekent.
+- **Wat werkt in de browser:**
+  - alle missies, voertuigen, winkels, je huis en ARCADE MODE;
+  - **REAL NL**: de kaartservers van PDOK en 3D BAG staan browsers toe;
+  - geluid en stemmen (na de eerste klik of tik, dat is een regel van browsers);
+  - controllers.
+- **Saves:** de voortgang wordt in de browser zelf bewaard (IndexedDB) en blijft staan als je de pagina sluit.
+- **Besturing:**
+  - Laptop of pc: toetsenbord en muis.
+  - Telefoon of tablet: de touch-knoppen op het scherm verschijnen vanzelf.
+- **Niet in de browser:**
+  - **ONLINE spelen:** dat heeft een directe netwerkverbinding nodig, en die geeft een browser niet.
+  - **De PRO-engine (ULTRA+ op de pc):** die heeft threads nodig.
+  - Muis vastzetten (pointer lock) kan in een ingesloten Google Sites-venster geblokkeerd zijn. Gebruik dan de knop "Openen in nieuw tabblad" onderin.
+- **Hosten:**
+  1. Zet alle bestanden uit de zip samen op een webserver, bijvoorbeeld GitHub Pages.
+  2. In Google Sites: Invoegen > Insluiten > Op URL, en plak het adres.
+
+  Google Sites kan zelf geen bestanden zoals .wasm hosten, daarom is die webserver nodig.
+- **Bugfix voor de webversie:** muisklikken kwamen een stukje te hoog of te laag uit als het venster smaller was dan 4:3.
+
 ## v7.1.1: de pc-versie loopt niet meer vast bij het laden
 
 - **Bugfix (Windows en Linux, ULTRA+):** in v7.0.0 en v7.1.0 werden alle PRO-modellen in een keer gebouwd. Op een echte pc duurde dat 25 seconden, en al die tijd reageerde het venster niet. Windows sloot het spel dan af. Nu worden de modellen op meerdere processorkernen tegelijk gebouwd, terwijl het laadscherm gewoon doorloopt. Lege ruimte wordt bij het rekenen overgeslagen.
