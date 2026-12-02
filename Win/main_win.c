@@ -614,6 +614,24 @@ static int g_scrW = 1, g_scrH = 1, g_vx, g_vy, g_vw = 1, g_vh = 1;   /* scherm e
 static SDL_Window *g_win;
 static int g_running = 1, g_fullscreen;
 
+/* muispositie (venstercoordinaten) -> UI-coordinaten; met touch-opbouw ligt het beeld soms in een 4:3-band */
+static void win_to_ui(float wx, float wy, float *ux, float *uy) {
+    int ww, wh;
+    SDL_GetWindowSize(g_win, &ww, &wh);
+    if (ww < 1) ww = 1;
+    if (wh < 1) wh = 1;
+#ifdef SGB_TOUCH
+    {
+        float px = wx * (float)g_scrW / (float)ww, py = wy * (float)g_scrH / (float)wh;
+        *ux = (px - (float)g_vx) * (float)fe_ui_width() / (float)(g_vw > 0 ? g_vw : 1);
+        *uy = (py - (float)g_vy) * 768.0f / (float)(g_vh > 0 ? g_vh : 1);
+    }
+#else
+    *ux = wx * (float)fe_ui_width() / (float)ww;
+    *uy = wy * 768.0f / (float)wh;
+#endif
+}
+
 static void main_iter(void) {
     Input keys;
         SDL_Event e;
@@ -654,15 +672,17 @@ static void main_iter(void) {
             case SDL_MOUSEMOTION:
                 if (SDL_GetRelativeMouseMode()) { mdx += e.motion.xrel; mdy += e.motion.yrel; }
                 else if (e.motion.state & SDL_BUTTON_LMASK) {
-                    int ww, wh; SDL_GetWindowSize(g_win, &ww, &wh);
-                    fe_touch(1, TOUCH_MOVE, e.motion.x * (float)fe_ui_width() / ww, e.motion.y * 768.0f / wh);
+                    float ux, uy;
+                    win_to_ui((float)e.motion.x, (float)e.motion.y, &ux, &uy);
+                    fe_touch(1, TOUCH_MOVE, ux, uy);
                 }
                 break;
             case SDL_MOUSEBUTTONDOWN:
             case SDL_MOUSEBUTTONUP:
                 if (e.button.button == SDL_BUTTON_LEFT && !SDL_GetRelativeMouseMode()) {
-                    int ww, wh; SDL_GetWindowSize(g_win, &ww, &wh);
-                    fe_touch(1, e.type == SDL_MOUSEBUTTONDOWN ? TOUCH_BEGIN : TOUCH_END, e.button.x * (float)fe_ui_width() / ww, e.button.y * 768.0f / wh);
+                    float ux, uy;
+                    win_to_ui((float)e.button.x, (float)e.button.y, &ux, &uy);
+                    fe_touch(1, e.type == SDL_MOUSEBUTTONDOWN ? TOUCH_BEGIN : TOUCH_END, ux, uy);
                 }
                 break;
             case SDL_MOUSEWHEEL: fe_mouse_wheel((float)e.wheel.y); break;

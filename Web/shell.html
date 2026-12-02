@@ -17,7 +17,9 @@
   #fill { width: 0; height: 100%; background: var(--accent); transition: width .2s; }
   #status { color: var(--muted); font-size: 14px; min-height: 1.2em; }
   #err { display: none; max-width: 560px; color: #ffb4b4; font-size: 15px; line-height: 1.4; }
-  .btns { position: fixed; top: 8px; right: 8px; display: flex; gap: 6px; z-index: 6; }
+  .btns { position: fixed; bottom: 6px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 6;
+    opacity: .85; transition: opacity .4s; }
+  .btns.dim { opacity: 0; pointer-events: none; }
   .btns button, .btns a { background: rgba(0,0,0,.55); color: var(--fg); border: 1px solid rgba(255,255,255,.25); border-radius: 8px;
     font: 600 13px system-ui, sans-serif; padding: 6px 10px; cursor: pointer; text-decoration: none; }
   .btns .hide { display: none; }
@@ -42,6 +44,11 @@
     try { framed = window.self !== window.top; } catch (e) { framed = true; }
     var nt = document.getElementById('newtab');
     if (framed) { nt.classList.remove('hide'); nt.href = location.href; }
+    /* knoppen verdwijnen na een paar tellen (ze liggen anders over de game); muis naar onderen = terug */
+    var bt = document.querySelector('.btns'), tm = 0;
+    function show() { bt.classList.remove('dim'); clearTimeout(tm); tm = setTimeout(function () { bt.classList.add('dim'); }, 4000); }
+    window.addEventListener('mousemove', function (e) { if (e.clientY > window.innerHeight - 60) show(); });
+    show();
     document.getElementById('fs').onclick = function () {
       var el = document.documentElement;
       if (document.fullscreenElement) document.exitFullscreen();
