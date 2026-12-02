@@ -6,7 +6,7 @@
 #include "mathx.h"
 
 /* v7.0.0 PRO-engine (nieuwe nabewerking en hoge-detail mensen): alleen op de pc (Windows/Linux) */
-#if !defined(__APPLE__) && !defined(__ANDROID__) && !defined(__SWITCH__) && !defined(__EMSCRIPTEN__)
+#if !defined(__APPLE__) && !defined(__ANDROID__) && !defined(__SWITCH__) && !defined(__EMSCRIPTEN__) && !defined(SGB_SWGL) && !defined(SGB_XENON)
 #define SGB_PRO_OK 1
 #else
 #define SGB_PRO_OK 0

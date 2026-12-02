@@ -6,6 +6,20 @@
 #include <string.h>
 #include <stdlib.h>
 
+#ifdef SGB_XENON
+/* Xbox 360 (libxenon): geen netwerk in deze versie */
+int us_init(void) { return 0; }
+int us_open(int port, int broadcast) { (void)port; (void)broadcast; return -1; }
+void us_close(int h) { (void)h; }
+int us_send(int h, uint32_t ip, int port, const void *data, int len) { (void)h; (void)ip; (void)port; (void)data; (void)len; return -1; }
+int us_recv(int h, void *buf, int cap, uint32_t *ip, int *port) { (void)h; (void)buf; (void)cap; (void)ip; (void)port; return -1; }
+int us_bound_port(int h) { (void)h; return 0; }
+uint32_t us_local_ip(void) { return 0; }
+uint32_t us_resolve(const char *host) { (void)host; return 0; }
+void us_ip_str(uint32_t ip, char *out, int n) { (void)ip; if (n > 0) out[0] = 0; }
+int us_http(uint32_t ip, int port, const char *request, char *out, int cap, int timeoutMs) { (void)ip; (void)port; (void)request; (void)out; (void)cap; (void)timeoutMs; return -1; }
+int us_ssdp_search(char *out, int cap, int timeoutMs) { (void)out; (void)cap; (void)timeoutMs; return -1; }
+#else
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -207,3 +221,5 @@ int us_ssdp_search(char *out, int cap, int timeoutMs) {
     CLOSESOCK(s);
     return len;
 }
+
+#endif /* SGB_XENON */

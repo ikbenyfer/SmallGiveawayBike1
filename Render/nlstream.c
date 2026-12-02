@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 #define NS_MAXT 25
 #define NS_MAPCACHE 120
@@ -26,8 +27,12 @@ static struct {
 } P;
 
 static unsigned rd32(const unsigned char *p) { return (unsigned)p[0] | ((unsigned)p[1] << 8) | ((unsigned)p[2] << 16) | ((unsigned)p[3] << 24); }
-static double rdf64(const unsigned char *p) { double d; memcpy(&d, p, 8); return d; }
-static float rdf32(const unsigned char *p) { float f; memcpy(&f, p, 4); return f; }
+static double rdf64(const unsigned char *p) {   /* little endian, ook op big-endian processors */
+    uint64_t v = 0; double d; int i;
+    for (i = 7; i >= 0; i--) v = (v << 8) | p[i];
+    memcpy(&d, &v, 8); return d;
+}
+static float rdf32(const unsigned char *p) { uint32_t v = rd32(p); float f; memcpy(&f, &v, 4); return f; }
 
 int ns_pack_load(void) {
     long off;

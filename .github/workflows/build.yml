@@ -278,6 +278,215 @@ jobs:
           name: SmallGiveawayBike1-Windows
           path: SmallGiveawayBike1-Windows.zip
 
+  swgl:
+    name: Xbox 360-beeld testen op de pc (software-renderer)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pakketten
+        run: |
+          python3 -m pip install --quiet pillow
+          sudo apt-get install -y fonts-dejavu-core || true
+
+      - name: Plaatjes
+        run: python3 tools/linux_assets.py preview_assets
+
+      - name: Compileren met SWGL (geen GPU)
+        run: |
+          gcc -std=c99 -O2 -g -Wall -Wno-unused-parameter -Wno-misleading-indentation -DSGB_SWGL \
+            Game/*.c Render/*.c Tests/preview_linux.c -o preview_swgl -lz -pthread -lm 2>&1 | tee swgl_compile.log
+          test -x preview_swgl
+
+      - name: Screenshots (LOW, zoals op de 360)
+        env:
+          SGB_QUALITY: '0'
+          SGB_PROSHOTS: '1'
+          SGB_OUT: swgl_out
+        run: |
+          mkdir -p swgl_out
+          timeout 1500 ./preview_swgl > swgl_out/run.log 2>&1 || echo "stopte met fout $?"
+          grep -E "SWGL|GL:|klaar|SGB laden" swgl_out/run.log | head -40
+          python3 - <<'PY'
+          import glob, os
+          from PIL import Image
+          for p in glob.glob("swgl_out/*.ppm"):
+              Image.open(p).save(p[:-4] + ".png"); os.remove(p)
+          PY
+          ls swgl_out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swgl-test
+          path: swgl_out
+
+  xbox360:
+    name: Xbox 360-versie (libxenon, .elf voor XeLL)
+    runs-on: ubuntu-24.04
+    container: free60/libxenon:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: minimp3 (MP3-decoder, CC0)
+        run: |
+          (command -v wget >/dev/null && wget -q -O Xenon/minimp3.h https://raw.githubusercontent.com/lieff/minimp3/48e3a085f0e1a99446b34614e1e7f17f09dc2e82/minimp3.h) || (apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null && curl -fsSL -o Xenon/minimp3.h https://raw.githubusercontent.com/lieff/minimp3/48e3a085f0e1a99446b34614e1e7f17f09dc2e82/minimp3.h)
+          head -c 300 Xenon/minimp3.h
+
+      - name: Bibliotheken controleren (FAT voor USB, zlib)
+        shell: bash
+        run: |
+          export DEVKITXENON=/usr/local/xenon
+          export PATH="$PATH:$DEVKITXENON/bin:$DEVKITXENON/usr/bin"
+          find $DEVKITXENON -name "fat.h" -o -name "libfat.a" -o -name "zlib.h" -o -name "libz.a" | head
+          if ! find $DEVKITXENON -name libfat.a | grep -q .; then
+            echo "libfat ontbreekt: zelf bouwen"
+            command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git > /dev/null)
+            git clone --depth 1 https://github.com/Free60Project/fat-xenon.git /tmp/fat-xenon
+            make -C /tmp/fat-xenon && make -C /tmp/fat-xenon install
+            find $DEVKITXENON -name "fat.h" -o -name "libfat.a"
+          fi
+
+      - name: Compileren
+        shell: bash
+        run: |
+          export DEVKITXENON=/usr/local/xenon
+          export PATH="$PATH:$DEVKITXENON/bin:$DEVKITXENON/usr/bin"
+          make -C Xenon 2>&1 | tee xenon_compile.log
+          make -C Xenon/build -f ../Makefile ../SmallGiveawayBike1.elf32 2>&1 | tail -5 || true
+          ls -l Xenon/*.elf* || true
+          test -f Xenon/SmallGiveawayBike1.elf32 || (cd Xenon/build && make -f ../Makefile $PWD/../SmallGiveawayBike1.elf32)
+          test -f Xenon/SmallGiveawayBike1.elf32
+
+      - name: Pakket maken
+        shell: bash
+        run: |
+          apt-get update -qq && apt-get install -y -qq python3-pil fonts-dejavu-core zip > /dev/null
+          P=SmallGiveawayBike1-Xbox360
+          mkdir -p $P/SmallGiveawayBike1/data
+          cp Xenon/SmallGiveawayBike1.elf32 $P/xenon.elf
+          cp Xenon/SmallGiveawayBike1.elf32 $P/SmallGiveawayBike1.elf32
+          python3 tools/linux_assets.py $P/SmallGiveawayBike1/data
+          cp Resources/sfx_*.wav Resources/vo_*.mp3 Resources/music.mp3 Resources/nl_hb.pak Resources/nl_hb_map.txt $P/SmallGiveawayBike1/data/
+          cat > $P/LEESMIJ.txt <<'TXT'
+          Small Giveaway Bike 1 - Xbox 360 (gemodde console: RGH of JTAG, met XeLL)
+          =========================================================================
+          Op een FAT32-USB-stick, in de hoofdmap:
+            xenon.elf                  (de game)
+            SmallGiveawayBike1\        (map met data; saves komen in SmallGiveawayBike1\save)
+
+          Starten: zet de console aan met de UITWERPKNOP (eject). XeLL start en laadt xenon.elf van de USB-stick.
+          (Of start SmallGiveawayBike1.elf32 vanuit een elf-launcher zoals XeLL-Reloaded of Xenu.)
+
+          Besturing (controller): linkerstick lopen/sturen, rechterstick camera,
+          A springen (in de auto: handrem), Y in-/uitstappen, B rennen, RT gas of schieten, LT rem,
+          X ander wapen, RB/LB omhoog/omlaag (vliegen), Back kaart, Start pauze.
+          Knoppen zijn te wijzigen in SETTINGS > CONTROLS.
+
+          Let op: de 360 tekent deze versie met de processor (software-renderer). Standaard op LOW en 640x360.
+          Geen online spelen. REAL NL werkt alleen met het meegeleverde kaartpakket (geen internet).
+          TXT
+          zip -qr $P.zip $P && ls -l $P.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmallGiveawayBike1-Xbox360
+          path: SmallGiveawayBike1-Xbox360.zip
+
+  xbox360-xex:
+    name: Xbox 360-versie (.xex via xsdk, voor dashboard/Aurora/XeXMenu)
+    runs-on: ubuntu-24.04
+    env:
+      XSDK_REF: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pakketten
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev curl xz-utils patch python3 python3-pil fonts-dejavu-core zip > /dev/null
+
+      - name: xsdk ophalen (MIT, geen Microsoft-code)
+        run: |
+          git clone -q https://github.com/xenosworks/xsdk.git $HOME/xsdk
+          git -C $HOME/xsdk checkout -q $XSDK_REF
+          git -C $HOME/xsdk log -1 --oneline
+
+      - name: Toolchain uit de cache
+        id: tc
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-gcc-${{ env.XSDK_REF }}
+
+      - name: Toolchain bouwen (GCC 15 voor powerpc-xsdk-elf, alleen de eerste keer)
+        if: steps.tc.outputs.cache-hit != 'true'
+        run: |
+          cd $HOME/xsdk
+          PREFIX=$HOME/xsdk-gcc WORK=$HOME/xsdk-gcc-work JOBS=$(nproc) bash tools/toolchain/build.sh || (tail -60 $HOME/xsdk-gcc-work/logs/* ; exit 1)
+          rm -rf $HOME/xsdk-gcc-work
+
+      - name: Toolchain bewaren (ook als de game daarna nog niet bouwt)
+        if: steps.tc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-gcc-${{ env.XSDK_REF }}
+
+      - name: libxsdk bouwen
+        run: |
+          make -C $HOME/xsdk -j$(nproc) build/libxsdk.a TOOLCHAIN=$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-
+          ls -l $HOME/xsdk/build/libxsdk.a
+
+      - name: zlib 1.3.1 (bron, zlib-licentie)
+        run: |
+          curl -fsSL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz | tar xz
+          mv zlib-1.3.1 Xenon/zlib
+
+      - name: minimp3 (MP3-decoder, CC0)
+        run: curl -fsSL -o Xenon/minimp3.h https://raw.githubusercontent.com/lieff/minimp3/48e3a085f0e1a99446b34614e1e7f17f09dc2e82/minimp3.h
+
+      - name: Compileren en default.xex maken
+        run: |
+          V="$(cat VERSION).0"
+          make -f Xenon/Makefile.xsdk -j$(nproc) XSDK=$HOME/xsdk XSDK_GCC=$HOME/xsdk-gcc VERSION=$V -k 2>&1 | grep -v "^/home.*powerpc-xsdk-elf-gcc " | grep -v "^Xenon/zlib" | grep -E -B2 -A6 "error|undefined" | head -150 || true
+          ls -l Xenon/default.xex Xenon/build-xsdk/SmallGiveawayBike1.elf
+
+      - name: Pakket maken
+        run: |
+          P=SmallGiveawayBike1-Xbox360-XEX
+          mkdir -p $P/SmallGiveawayBike1/data
+          cp Xenon/default.xex $P/SmallGiveawayBike1/default.xex
+          python3 tools/linux_assets.py $P/SmallGiveawayBike1/data
+          cp Resources/sfx_*.wav Resources/vo_*.mp3 Resources/music.mp3 Resources/nl_hb.pak Resources/nl_hb_map.txt $P/SmallGiveawayBike1/data/
+          cat > $P/LEESMIJ.txt <<'TXT'
+          Small Giveaway Bike 1 - Xbox 360 als default.xex (gemodde console: RGH of JTAG)
+          ===============================================================================
+          Kopieer de hele map SmallGiveawayBike1 (met default.xex en de map data erin) naar de console,
+          bijvoorbeeld naar Hdd1:\Games\SmallGiveawayBike1 via FTP, of naar een USB-stick.
+          Start default.xex vanuit Aurora, FreeStyle Dash, XeXMenu of het dashboard.
+
+          default.xex en de map data moeten in dezelfde map staan. Saves komen in de map save ernaast.
+          Het logboek staat in default.log (naast default.xex) en in save\log.txt.
+
+          Besturing (controller): linkerstick lopen/sturen, rechterstick camera,
+          A springen (in de auto: handrem), Y in-/uitstappen, B rennen, RT gas of schieten, LT rem,
+          X ander wapen, RB/LB omhoog/omlaag (vliegen), Back kaart, Start pauze.
+          Knoppen zijn te wijzigen in SETTINGS > CONTROLS. Stoppen: Xbox-knop (Guide) > Xbox Home.
+
+          Gemaakt met xsdk (github.com/xenosworks/xsdk, MIT): geen Microsoft-code. Niet ondertekend, dus
+          alleen voor een gemodde console. De 360 tekent deze versie met de processor (software-renderer),
+          standaard op LOW. Geen online spelen; REAL NL werkt met het meegeleverde kaartpakket.
+          TXT
+          cp $HOME/xsdk/LICENSE $P/LICENSE-xsdk.txt
+          cp $HOME/xsdk/THIRD_PARTY_NOTICES.md $P/THIRD_PARTY_NOTICES-xsdk.md
+          zip -qr $P.zip $P && ls -l $P.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmallGiveawayBike1-Xbox360-XEX
+          path: SmallGiveawayBike1-Xbox360-XEX.zip
+
   web:
     name: Webversie (WebAssembly + WebGL, voor Google Sites)
     runs-on: ubuntu-24.04

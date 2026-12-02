@@ -14,6 +14,24 @@ Na elke wijziging op `main` maakt GitHub Actions automatisch een nieuwe release 
 - **Linux:** `SmallGiveawayBike1-Linux.tar.gz`
 - **Android:** `SmallGiveawayBike1-Android.apk`
 
+## v7.3.0: Xbox 360 (gemodde console, .xex en .elf) + beeldfix webversie
+
+De game is er nu voor een **gemodde Xbox 360 (RGH of JTAG)**, in twee pakketten. Voor geen van beide is de Microsoft-SDK gebruikt.
+
+- **SmallGiveawayBike1-Xbox360-XEX.zip: een `default.xex`** die je start vanuit **Aurora, FreeStyle Dash, XeXMenu of het dashboard**.
+  - Gemaakt met **xsdk** ([github.com/xenosworks/xsdk](https://github.com/xenosworks/xsdk), MIT-licentie). xsdk bevat geen Microsoft-code; de game draait gewoon onder de Xbox-kernel.
+  - **Installeren:** kopieer de map `SmallGiveawayBike1` (met `default.xex` en de map `data`) naar de console, bijvoorbeeld via FTP naar `Hdd1:\Games\`. Start daarna `default.xex`.
+  - Het geluid gaat via de geluidsdriver van de kernel. Saves komen in de map `save` naast de `.xex`, het logboek in `default.log`.
+  - De `.xex` is niet ondertekend, dus hij werkt alleen op een gemodde console. Dat geldt voor alle homebrew.
+- **SmallGiveawayBike1-Xbox360.zip: een `.elf` voor XeLL**, gemaakt met **libxenon** (Free60).
+  - Zet `xenon.elf` en de map `SmallGiveawayBike1` in de hoofdmap van een FAT32-USB-stick.
+  - Zet de 360 aan met de uitwerpknop; XeLL start de game.
+- **Beeld (beide versies):** de game tekent alles met de processor, via een eigen software-renderer (SWGL, in `Render/swgl.c`). Standaard draait hij op LOW en 640x360, opgeschaald naar je tv.
+- **Werkt:** controller, geluid (effecten, muziek en stemmen) en saves. REAL NL werkt met het meegeleverde kaartpakket (Den Haag).
+- **Werkt niet:** online spelen, REAL NL voor andere postcodes (geen internet) en de PRO-engine/ULTRA+.
+- **Niet getest op een echte 360.** Beide versies bouwen, en de software-renderer is op de pc getest met screenshots. Hoe snel het op de 360 is, moet blijken; verwacht ongeveer 10-20 fps.
+- **Bugfix webversie:** het beeld was ingezoomd als de pagina tijdens het laden verborgen was, bijvoorbeeld in een ander tabblad.
+
 ## v7.2.0: webversie (speel in de browser, ook in Google Sites)
 
 - **Nieuw: SmallGiveawayBike1-Web.zip.** Dezelfde game, omgezet naar WebAssembly + WebGL. Hij draait in de browser op de computer of telefoon van de speler: hun processor, videokaart en geheugen (tot 2 GB). Er is geen server nodig die meerekent.

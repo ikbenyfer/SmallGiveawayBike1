@@ -3,9 +3,13 @@
  * Dit is GEEN iPad-test: het controleert alleen dat alles compileert, niet crasht
  * (AddressSanitizer) en er ongeveer goed uitziet. */
 #define _POSIX_C_SOURCE 200809L
+#ifdef SGB_SWGL
+#include "../Render/swgl.h"
+#else
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -220,15 +224,21 @@ int main(void) {
     /* SGB_WIDE=1: 16:9-scherm (1366x768) testen; SGB_OUT: uitvoermap */
     const int wide = getenv("SGB_WIDE") != NULL;
     const int W = wide ? 1366 : 1024, H = 768;
+#ifndef SGB_SWGL
     EGLDisplay dpy;
     EGLConfig cfg;
     EGLint n = 0, maj, min;
     EGLContext ctx;
     GLuint fbo, color, depth;
+#endif
     int frame;
     double t = 0;
     if (getenv("SGB_OUT")) OUT = getenv("SGB_OUT");
     mkdir(OUT, 0755);
+#ifdef SGB_SWGL
+    swgl_init(W, H);   /* software-renderer: geen GPU nodig */
+    printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
+#else
     {
         PFNEGLGETPLATFORMDISPLAYEXTPROC gpd = (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
         EGLint attr[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_NONE};
@@ -264,13 +274,26 @@ int main(void) {
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { printf("FBO niet compleet\n"); return 2; }
 
+#endif
     int proshots = getenv("SGB_PROSHOTS") != NULL;
     if (proshots) autotest_on = 0;
     fe_init(1024, 768);
     for (frame = 0; frame < 30 * 500; frame++) {
         t += 1.0 / 30.0;
         if (wide) fe_resize_viewport(W, H);
+#ifdef SGB_SWGL
+        {   /* hoe lang duurt een beeld met de software-renderer? */
+            static double acc; static int cnt;
+            struct timespec a0, a1;
+            clock_gettime(CLOCK_MONOTONIC, &a0);
+            fe_frame(t);
+            clock_gettime(CLOCK_MONOTONIC, &a1);
+            acc += (a1.tv_sec - a0.tv_sec) * 1000.0 + (a1.tv_nsec - a0.tv_nsec) / 1e6; cnt++;
+            if (cnt == 60) { printf("SWGL: gemiddeld %.1f ms per beeld (%dx%d)\n", acc / cnt, W, H); acc = 0; cnt = 0; }
+        }
+#else
         fe_frame(t);
+#endif
         if (proshots) {   /* v7.0.0: alleen de PRO-screenshots */
             int done = 0;
             const char *nm = fe_pro_shots(&done);
