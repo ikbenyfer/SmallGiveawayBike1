@@ -431,13 +431,18 @@ jobs:
           make -C $HOME/xsdk -j$(nproc) build/libxsdk.a TOOLCHAIN=$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-
           ls -l $HOME/xsdk/build/libxsdk.a
 
+      - name: zlib 1.3.1 (bron, zlib-licentie)
+        run: |
+          curl -fsSL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz | tar xz
+          mv zlib-1.3.1 Xenon/zlib
+
       - name: minimp3 (MP3-decoder, CC0)
         run: curl -fsSL -o Xenon/minimp3.h https://raw.githubusercontent.com/lieff/minimp3/48e3a085f0e1a99446b34614e1e7f17f09dc2e82/minimp3.h
 
       - name: Compileren en default.xex maken
         run: |
           V="$(cat VERSION).0"
-          make -f Xenon/Makefile.xsdk -j$(nproc) XSDK=$HOME/xsdk XSDK_GCC=$HOME/xsdk-gcc VERSION=$V 2>&1 | grep -v "^/home.*powerpc-xsdk-elf-gcc " | tail -60
+          make -f Xenon/Makefile.xsdk -j$(nproc) XSDK=$HOME/xsdk XSDK_GCC=$HOME/xsdk-gcc VERSION=$V -k 2>&1 | grep -v "^/home.*powerpc-xsdk-elf-gcc " | grep -v "^Xenon/zlib" | grep -E -B2 -A6 "error|undefined" | head -150 || true
           ls -l Xenon/default.xex Xenon/build-xsdk/SmallGiveawayBike1.elf
 
       - name: Pakket maken

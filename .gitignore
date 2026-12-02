@@ -16,3 +16,4 @@ build-win/
 rel/
 Xenon/build-xsdk/
 Xenon/default.xex
+Xenon/zlib/

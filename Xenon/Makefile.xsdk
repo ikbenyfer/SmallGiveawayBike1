@@ -9,11 +9,14 @@ TC := $(XSDK_GCC)/bin/powerpc-xsdk-elf-
 CC := $(TC)gcc
 
 BUILD := Xenon/build-xsdk
-SRC := Xenon/main_xenon.c $(wildcard Game/*.c) $(wildcard Render/*.c)
+# zlib (alleen compress/uncompress), de bron staat in Xenon/zlib (de CI haalt zlib 1.3.1 op)
+ZLIB := Xenon/zlib
+ZSRC := $(addprefix $(ZLIB)/,adler32.c compress.c crc32.c deflate.c inffast.c inflate.c inftrees.c trees.c uncompr.c zutil.c)
+SRC := Xenon/main_xenon.c $(wildcard Game/*.c) $(wildcard Render/*.c) $(ZSRC)
 OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SRC))
 
 CFLAGS := -mcpu=cell -fno-pic -std=gnu17 -O2 -ffast-math -g0 -Wall -Wno-unused-parameter -Wno-unused-function \
-	-Wno-misleading-indentation -DSGB_XSDK -DSGB_XENON -DSGB_SWGL -I$(XSDK)/include -IXenon -MMD -MP
+	-Wno-misleading-indentation -DSGB_XSDK -DSGB_XENON -DSGB_SWGL -I$(XSDK)/include -IXenon -I$(ZLIB) -MMD -MP
 LDFLAGS := -static -nostdlib -T $(XSDK)/src/xsdk.ld
 LIBS := -Wl,--start-group -lstdc++ $(XSDK)/build/libxsdk.a -lc -lm -lgcc -Wl,--end-group
 
