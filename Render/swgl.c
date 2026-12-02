@@ -406,40 +406,62 @@ static void raster(const ProgO *P, const V *v0, const V *v1, const V *v2) {
     tris++;
     for (Y = miny; Y <= maxy; Y++) {
         float py = Y + 0.5f, px0 = minx + 0.5f;
-        /* randfuncties (positief = binnen), met boven/links-regel */
-        float w0 = (x2 - x1) * (py - y1) - (y2 - y1) * (px0 - x1);
-        float w1 = (x0 - x2) * (py - y2) - (y0 - y2) * (px0 - x2);
-        float w2 = (x1 - x0) * (py - y0) - (y1 - y0) * (px0 - x0);
-        float s0 = -(y2 - y1), s1 = -(y0 - y2), s2 = -(y1 - y0);
-        float z = v0->p[2] + dzdx * (px0 - x0) + dzdy * (py - y0), a[6];
-        uint8_t *cp = col + ((size_t)Y * FW + minx) * 4;
-        float *dp = dep + (size_t)Y * FW + minx;
-        int b0 = (y2 - y1) > 0 || ((y2 - y1) == 0 && (x2 - x1) < 0), b1 = (y0 - y2) > 0 || ((y0 - y2) == 0 && (x0 - x2) < 0), b2 = (y1 - y0) > 0 || ((y1 - y0) == 0 && (x1 - x0) < 0);
-        for (k = 0; k < nA; k++) a[k] = v0->a[k] + dadx[k] * (px0 - x0) + dady[k] * (py - y0);
-        for (X = minx; X <= maxx; X++, cp += 4, dp++) {
-            if ((w0 > 0 || (w0 == 0 && b0)) && (w1 > 0 || (w1 == 0 && b1)) && (w2 > 0 || (w2 == 0 && b2))) {
-                if (!capDepth || depth_ok(z, *dp)) {
-                    float r, g, b, al;
-                    if (ui) {
-                        float t[4];
-                        tex_sample(tex, a[4], a[5], t);
-                        r = t[0] * a[0]; g = t[1] * a[1]; b = t[2] * a[2]; al = t[3] * a[3];
-                    } else {
-                        float f = a[3];
-                        r = a[0] + (fog[0] - a[0]) * f; g = a[1] + (fog[1] - a[1]) * f; b = a[2] + (fog[2] - a[2]) * f;
-                        al = P->u[U_ALPHA][0];
-                    }
-                    if (capBlend) blend_px(cp, r, g, b, al);
-                    else {
-                        cp[0] = (uint8_t)(r >= 1.0f ? 255 : (r <= 0 ? 0 : r * 255.0f + 0.5f));
-                        cp[1] = (uint8_t)(g >= 1.0f ? 255 : (g <= 0 ? 0 : g * 255.0f + 0.5f));
-                        cp[2] = (uint8_t)(b >= 1.0f ? 255 : (b <= 0 ? 0 : b * 255.0f + 0.5f));
-                        cp[3] = (uint8_t)(al >= 1.0f ? 255 : (al <= 0 ? 0 : al * 255.0f + 0.5f));
-                    }
-                    if (capDepth && depthWrite) *dp = z;
+        /* randfuncties (positief = binnen); per rij meteen het begin en eind van de spanne uitrekenen,
+         * dan hoeft er per pixel niets meer getest te worden (veel sneller op de 360). Boven/links-regel:
+         * een rand die precies door een pixelmidden gaat telt voor maar een van de twee driehoeken. */
+        float w[3], s[3];
+        int bt[3], e, xs = minx, xe = maxx, skip = 0, off;
+        float z, a[6];
+        uint8_t *cp;
+        float *dp;
+        w[0] = (x2 - x1) * (py - y1) - (y2 - y1) * (px0 - x1);
+        w[1] = (x0 - x2) * (py - y2) - (y0 - y2) * (px0 - x2);
+        w[2] = (x1 - x0) * (py - y0) - (y1 - y0) * (px0 - x0);
+        s[0] = -(y2 - y1); s[1] = -(y0 - y2); s[2] = -(y1 - y0);
+        bt[0] = (y2 - y1) > 0 || ((y2 - y1) == 0 && (x2 - x1) < 0);
+        bt[1] = (y0 - y2) > 0 || ((y0 - y2) == 0 && (x0 - x2) < 0);
+        bt[2] = (y1 - y0) > 0 || ((y1 - y0) == 0 && (x1 - x0) < 0);
+        for (e = 0; e < 3; e++) {
+            if (s[e] > 0) {          /* w groeit met x: ondergrens */
+                float xz = minx - w[e] / s[e];
+                int lo = (int)ceilf(xz);
+                if (!bt[e] && (float)lo == xz) lo++;
+                if (lo > xs) xs = lo;
+            } else if (s[e] < 0) {   /* w krimpt met x: bovengrens */
+                float xz = minx - w[e] / s[e];
+                int hi = (int)floorf(xz);
+                if (!bt[e] && (float)hi == xz) hi--;
+                if (hi < xe) xe = hi;
+            } else if (w[e] < 0 || (w[e] == 0 && !bt[e])) skip = 1;
+        }
+        if (skip || xs > xe) continue;
+        off = xs - minx;
+        z = v0->p[2] + dzdx * (px0 + off - x0) + dzdy * (py - y0);
+        for (k = 0; k < nA; k++) a[k] = v0->a[k] + dadx[k] * (px0 + off - x0) + dady[k] * (py - y0);
+        cp = col + ((size_t)Y * FW + xs) * 4;
+        dp = dep + (size_t)Y * FW + xs;
+        for (X = xs; X <= xe; X++, cp += 4, dp++) {
+            if (!capDepth || depth_ok(z, *dp)) {
+                float r, g, bl, al;
+                if (ui) {
+                    float t[4];
+                    tex_sample(tex, a[4], a[5], t);
+                    r = t[0] * a[0]; g = t[1] * a[1]; bl = t[2] * a[2]; al = t[3] * a[3];
+                } else {
+                    float f = a[3];
+                    r = a[0] + (fog[0] - a[0]) * f; g = a[1] + (fog[1] - a[1]) * f; bl = a[2] + (fog[2] - a[2]) * f;
+                    al = P->u[U_ALPHA][0];
                 }
+                if (capBlend) blend_px(cp, r, g, bl, al);
+                else {
+                    cp[0] = (uint8_t)(r >= 1.0f ? 255 : (r <= 0 ? 0 : r * 255.0f + 0.5f));
+                    cp[1] = (uint8_t)(g >= 1.0f ? 255 : (g <= 0 ? 0 : g * 255.0f + 0.5f));
+                    cp[2] = (uint8_t)(bl >= 1.0f ? 255 : (bl <= 0 ? 0 : bl * 255.0f + 0.5f));
+                    cp[3] = (uint8_t)(al >= 1.0f ? 255 : (al <= 0 ? 0 : al * 255.0f + 0.5f));
+                }
+                if (capDepth && depthWrite) *dp = z;
             }
-            w0 += s0; w1 += s1; w2 += s2; z += dzdx;
+            z += dzdx;
             for (k = 0; k < nA; k++) a[k] += dadx[k];
         }
     }

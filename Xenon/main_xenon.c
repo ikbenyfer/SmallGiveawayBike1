@@ -20,7 +20,7 @@
 #include <ppc/timebase.h>
 #include <ppc/cache.h>
 #include <diskio/ata.h>
-#include <fat.h>
+#include <libfat/fat.h>
 #include "../Render/platform.h"
 #include "../Render/frontend.h"
 #include "../Render/swgl.h"
