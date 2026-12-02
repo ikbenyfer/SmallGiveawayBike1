@@ -88,7 +88,7 @@
     printErr: function (t) { console.warn(t); },
     setStatus: function (t) {
       var m = t && t.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
-      if (m) document.getElementById('fill').style.width = (100 * m[1] / m[2]).toFixed(1) + '%';
+      if (m) document.getElementById('fill').style.width = Math.min(100, 100 * m[1] / m[2]).toFixed(1) + '%';
       document.getElementById('status').textContent = t ? t.replace(/\(.*\)/, '').replace('Downloading data...', 'Downloaden...') : '';
       if (!t) { document.getElementById('load').style.display = 'none'; document.getElementById('canvas').focus(); }
     },

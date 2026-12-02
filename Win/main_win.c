@@ -20,6 +20,7 @@
 #include <android/log.h>
 #elif defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#include <emscripten/html5.h>
 #include <emscripten/fetch.h>
 #else
 #include <curl/curl.h>
@@ -733,7 +734,17 @@ static void main_iter(void) {
         }
         {
             int dw, dh;
+#ifdef __EMSCRIPTEN__
+            {   /* v7.2.1: venster altijd zo groot als de pagina/het iframe (ook als die tijdens het laden verborgen was) */
+                int iw = EM_ASM_INT(return window.innerWidth | 0;), ih = EM_ASM_INT(return window.innerHeight | 0;), ww, wh;
+                SDL_GetWindowSize(g_win, &ww, &wh);
+                if (iw > 0 && ih > 0 && (iw != ww || ih != wh)) SDL_SetWindowSize(g_win, iw, ih);
+            }
+            emscripten_get_canvas_element_size("#canvas", &dw, &dh);   /* echte pixels van het canvas */
+            if (dw < 1 || dh < 1) SDL_GL_GetDrawableSize(g_win, &dw, &dh);
+#else
             SDL_GL_GetDrawableSize(g_win, &dw, &dh);
+#endif
 #ifdef SGB_TOUCH
             {   /* breedbeeld vult het hele scherm; smaller dan 4:3 (zelden) krijgt randen boven en onder */
                 int vw = dw, vh = dh;
