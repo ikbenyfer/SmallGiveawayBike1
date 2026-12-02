@@ -414,7 +414,7 @@ jobs:
 
       - name: Toolchain uit de cache
         id: tc
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/xsdk-gcc
           key: xsdk-gcc-${{ env.XSDK_REF }}
@@ -425,6 +425,13 @@ jobs:
           cd $HOME/xsdk
           PREFIX=$HOME/xsdk-gcc WORK=$HOME/xsdk-gcc-work JOBS=$(nproc) bash tools/toolchain/build.sh || (tail -60 $HOME/xsdk-gcc-work/logs/* ; exit 1)
           rm -rf $HOME/xsdk-gcc-work
+
+      - name: Toolchain bewaren (ook als de game daarna nog niet bouwt)
+        if: steps.tc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-gcc-${{ env.XSDK_REF }}
 
       - name: libxsdk bouwen
         run: |
