@@ -330,7 +330,7 @@ jobs:
 
       - name: minimp3 (MP3-decoder, CC0)
         run: |
-          curl -fsSL -o Xenon/minimp3.h https://raw.githubusercontent.com/lieff/minimp3/48e3a085f0e1a99446b34614e1e7f17f09dc2e82/minimp3.h
+          (command -v wget >/dev/null && wget -q -O Xenon/minimp3.h https://raw.githubusercontent.com/lieff/minimp3/48e3a085f0e1a99446b34614e1e7f17f09dc2e82/minimp3.h) || (apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null && curl -fsSL -o Xenon/minimp3.h https://raw.githubusercontent.com/lieff/minimp3/48e3a085f0e1a99446b34614e1e7f17f09dc2e82/minimp3.h)
           head -c 300 Xenon/minimp3.h
 
       - name: Compileren
