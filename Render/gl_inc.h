@@ -1,6 +1,8 @@
 #ifndef SGB_GL_INC_H
 #define SGB_GL_INC_H
-#ifdef __APPLE__
+#if defined(SGB_SWGL)
+#include "swgl.h"   /* software-OpenGL (Xbox 360 / test) */
+#elif defined(__APPLE__)
 #include <OpenGLES/ES2/gl.h>
 #include <OpenGLES/ES2/glext.h>
 #elif defined(_WIN32)
