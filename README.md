@@ -14,6 +14,18 @@ Na elke wijziging op `main` maakt GitHub Actions automatisch een nieuwe release 
 - **Linux:** `SmallGiveawayBike1-Linux.tar.gz`
 - **Android:** `SmallGiveawayBike1-Android.apk`
 
+## v7.3.0: Xbox 360 (gemodde console) + beeldfix webversie
+
+- **Nieuw: SmallGiveawayBike1-Xbox360.zip** voor een **gemodde Xbox 360 (RGH of JTAG) met XeLL**. Gemaakt met de open, legale homebrew-bibliotheek **libxenon** (Free60), zonder de Microsoft-SDK. Daardoor is het een `.elf` (starten via XeLL) en geen `.xex` (die alleen met de Microsoft-SDK te maken is).
+  - **Installeren:**
+    1. Zet `xenon.elf` en de map `SmallGiveawayBike1` in de hoofdmap van een FAT32-USB-stick.
+    2. Zet de 360 aan met de uitwerpknop. XeLL start de game.
+  - **Beeld:** voor de videochip van de 360 bestaat geen open shadercompiler. Daarom tekent deze versie alles met de processor, via een eigen software-renderer (SWGL, in `Render/swgl.c`). Het spel draait standaard op LOW en 640x360, en wordt opgeschaald naar je tv.
+  - **Werkt:** controller, geluid (effecten, muziek en stemmen) en saves op de USB-stick (`SmallGiveawayBike1/save`). REAL NL werkt met het meegeleverde kaartpakket (Den Haag).
+  - **Werkt niet:** online spelen, REAL NL voor andere postcodes (geen internet) en de PRO-engine/ULTRA+.
+  - **Niet getest op een echte 360.** De game bouwt, en dezelfde software-renderer is op de pc getest met screenshots. Op de pc kost een beeld daarmee ongeveer 40-55 ms bij 1024x768. Hoe snel het op de 360 is, moet blijken; verwacht ongeveer 10-20 fps.
+- **Bugfix webversie:** het beeld was ingezoomd als de pagina tijdens het laden verborgen was, bijvoorbeeld in een ander tabblad.
+
 ## v7.2.0: webversie (speel in de browser, ook in Google Sites)
 
 - **Nieuw: SmallGiveawayBike1-Web.zip.** Dezelfde game, omgezet naar WebAssembly + WebGL. Hij draait in de browser op de computer of telefoon van de speler: hun processor, videokaart en geheugen (tot 2 GB). Er is geen server nodig die meerekent.

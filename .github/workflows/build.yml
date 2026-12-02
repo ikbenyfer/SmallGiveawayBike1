@@ -378,8 +378,10 @@ jobs:
           Starten: zet de console aan met de UITWERPKNOP (eject). XeLL start en laadt xenon.elf van de USB-stick.
           (Of start SmallGiveawayBike1.elf32 vanuit een elf-launcher zoals XeLL-Reloaded of Xenu.)
 
-          Besturing (controller): linkerstick lopen/sturen, rechterstick camera, RT gas, LT rem,
-          A springen/handrem, X in-/uitstappen, RB schieten, Y ander wapen, Back kaart, Start pauze.
+          Besturing (controller): linkerstick lopen/sturen, rechterstick camera,
+          A springen (in de auto: handrem), Y in-/uitstappen, B rennen, RT gas of schieten, LT rem,
+          X ander wapen, RB/LB omhoog/omlaag (vliegen), Back kaart, Start pauze.
+          Knoppen zijn te wijzigen in SETTINGS > CONTROLS.
 
           Let op: de 360 tekent deze versie met de processor (software-renderer). Standaard op LOW en 640x360.
           Geen online spelen. REAL NL werkt alleen met het meegeleverde kaartpakket (geen internet).
