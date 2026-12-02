@@ -393,6 +393,88 @@ jobs:
           name: SmallGiveawayBike1-Xbox360
           path: SmallGiveawayBike1-Xbox360.zip
 
+  xbox360-xex:
+    name: Xbox 360-versie (.xex via xsdk, voor dashboard/Aurora/XeXMenu)
+    runs-on: ubuntu-24.04
+    env:
+      XSDK_REF: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pakketten
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev curl xz-utils patch python3 python3-pil fonts-dejavu-core zip > /dev/null
+
+      - name: xsdk ophalen (MIT, geen Microsoft-code)
+        run: |
+          git clone -q https://github.com/xenosworks/xsdk.git $HOME/xsdk
+          git -C $HOME/xsdk checkout -q $XSDK_REF
+          git -C $HOME/xsdk log -1 --oneline
+
+      - name: Toolchain uit de cache
+        id: tc
+        uses: actions/cache@v4
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-gcc-${{ env.XSDK_REF }}
+
+      - name: Toolchain bouwen (GCC 15 voor powerpc-xsdk-elf, alleen de eerste keer)
+        if: steps.tc.outputs.cache-hit != 'true'
+        run: |
+          cd $HOME/xsdk
+          PREFIX=$HOME/xsdk-gcc WORK=$HOME/xsdk-gcc-work JOBS=$(nproc) tools/toolchain/build.sh || (tail -60 $HOME/xsdk-gcc-work/logs/* ; exit 1)
+          rm -rf $HOME/xsdk-gcc-work
+
+      - name: libxsdk bouwen
+        run: |
+          make -C $HOME/xsdk -j$(nproc) build/libxsdk.a TOOLCHAIN=$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-
+          ls -l $HOME/xsdk/build/libxsdk.a
+
+      - name: minimp3 (MP3-decoder, CC0)
+        run: curl -fsSL -o Xenon/minimp3.h https://raw.githubusercontent.com/lieff/minimp3/48e3a085f0e1a99446b34614e1e7f17f09dc2e82/minimp3.h
+
+      - name: Compileren en default.xex maken
+        run: |
+          V="$(cat VERSION).0"
+          make -f Xenon/Makefile.xsdk -j$(nproc) XSDK=$HOME/xsdk XSDK_GCC=$HOME/xsdk-gcc VERSION=$V 2>&1 | grep -v "^/home.*powerpc-xsdk-elf-gcc " | tail -60
+          ls -l Xenon/default.xex Xenon/build-xsdk/SmallGiveawayBike1.elf
+
+      - name: Pakket maken
+        run: |
+          P=SmallGiveawayBike1-Xbox360-XEX
+          mkdir -p $P/SmallGiveawayBike1/data
+          cp Xenon/default.xex $P/SmallGiveawayBike1/default.xex
+          python3 tools/linux_assets.py $P/SmallGiveawayBike1/data
+          cp Resources/sfx_*.wav Resources/vo_*.mp3 Resources/music.mp3 Resources/nl_hb.pak Resources/nl_hb_map.txt $P/SmallGiveawayBike1/data/
+          cat > $P/LEESMIJ.txt <<'TXT'
+          Small Giveaway Bike 1 - Xbox 360 als default.xex (gemodde console: RGH of JTAG)
+          ===============================================================================
+          Kopieer de hele map SmallGiveawayBike1 (met default.xex en de map data erin) naar de console,
+          bijvoorbeeld naar Hdd1:\Games\SmallGiveawayBike1 via FTP, of naar een USB-stick.
+          Start default.xex vanuit Aurora, FreeStyle Dash, XeXMenu of het dashboard.
+
+          default.xex en de map data moeten in dezelfde map staan. Saves komen in de map save ernaast.
+          Het logboek staat in default.log (naast default.xex) en in save\log.txt.
+
+          Besturing (controller): linkerstick lopen/sturen, rechterstick camera,
+          A springen (in de auto: handrem), Y in-/uitstappen, B rennen, RT gas of schieten, LT rem,
+          X ander wapen, RB/LB omhoog/omlaag (vliegen), Back kaart, Start pauze.
+          Knoppen zijn te wijzigen in SETTINGS > CONTROLS. Stoppen: Xbox-knop (Guide) > Xbox Home.
+
+          Gemaakt met xsdk (github.com/xenosworks/xsdk, MIT): geen Microsoft-code. Niet ondertekend, dus
+          alleen voor een gemodde console. De 360 tekent deze versie met de processor (software-renderer),
+          standaard op LOW. Geen online spelen; REAL NL werkt met het meegeleverde kaartpakket.
+          TXT
+          cp $HOME/xsdk/LICENSE $P/LICENSE-xsdk.txt
+          cp $HOME/xsdk/THIRD_PARTY_NOTICES.md $P/THIRD_PARTY_NOTICES-xsdk.md
+          zip -qr $P.zip $P && ls -l $P.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmallGiveawayBike1-Xbox360-XEX
+          path: SmallGiveawayBike1-Xbox360-XEX.zip
+
   web:
     name: Webversie (WebAssembly + WebGL, voor Google Sites)
     runs-on: ubuntu-24.04

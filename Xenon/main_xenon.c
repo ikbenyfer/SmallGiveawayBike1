@@ -1,4 +1,7 @@
-/* Xbox 360-versie (gemodde console, RGH/JTAG): libxenon (Free60), gestart via XeLL.
+/* Xbox 360-versie (gemodde console, RGH/JTAG). Twee varianten uit dit ene bestand:
+ * - libxenon (Free60): een .elf die XeLL start (zonder Xbox-kernel).
+ * - xsdk (SGB_XSDK, github.com/xenosworks/xsdk, MIT): een default.xex die onder de Xbox-kernel draait en die je
+ *   vanuit het dashboard, Aurora of XeXMenu start. Geen Microsoft-code of -SDK.
  * - Beeld: de game tekent met SWGL (software-OpenGL op de processor) en dit bestand kopieert het
  *   beeld naar het framebuffer van de Xenos-chip.
  * - Bestanden en saves: USB-stick (uda:/SmallGiveawayBike1/...).
@@ -11,6 +14,16 @@
 #include <stdint.h>
 #include <math.h>
 #include <sys/stat.h>
+#ifdef SGB_XSDK
+#include <time.h>
+#include <pthread.h>
+#include "xsdk/kernel.h"
+#include "xsdk/gpu.h"
+#include "xsdk/present.h"
+#include "xsdk/texture.h"
+#include "xsdk/audio.h"
+#include "xsdk/log.h"
+#else
 #include <xenos/xenos.h>
 #include <console/console.h>
 #include <usb/usbmain.h>
@@ -21,6 +34,7 @@
 #include <ppc/cache.h>
 #include <diskio/ata.h>
 #include <libfat/fat.h>
+#endif
 #include "../Render/platform.h"
 #include "../Render/frontend.h"
 #include "../Render/swgl.h"
@@ -34,8 +48,19 @@
 #endif
 #endif
 
+#ifdef SGB_XSDK
+/* game: = de map waar default.xex staat */
+static char BASE[256] = "game:/save";
+static char DATA[256] = "game:/data";
+static pthread_mutex_t g_audioLock = PTHREAD_MUTEX_INITIALIZER;
+#define ALOCK() pthread_mutex_lock(&g_audioLock)
+#define AUNLOCK() pthread_mutex_unlock(&g_audioLock)
+#else
 static char BASE[256] = "uda:/SmallGiveawayBike1/save";
 static char DATA[256] = "uda:/SmallGiveawayBike1/data";
+#define ALOCK() ((void)0)
+#define AUNLOCK() ((void)0)
+#endif
 static int RW = 640, RH = 360;   /* interne resolutie (wordt opgeschaald naar het tv-beeld) */
 
 /* ------------------------------------------------------------------ hulpjes */
@@ -82,7 +107,15 @@ void plat_log(const char *fmt, ...) {
     if (g_logf) { fprintf(g_logf, "%s\n", b); fflush(g_logf); }
 }
 
+#ifdef SGB_XSDK
+double plat_time(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+#else
 double plat_time(void) { return (double)mftb() / (double)PPC_TIMEBASE_FREQ; }
+#endif
 long plat_memory_kb(void) { return -1; }
 
 /* ------------------------------------------------------------------ bestanden */
@@ -306,6 +339,50 @@ static void mix_chan(Chan *c, int32_t *acc, int frames) {
     }
 }
 
+#ifdef SGB_XSDK
+/* xsdk: een eigen thread vult blokken van 256 samples, 6 kanalen float (big endian), 48 kHz */
+static void *audio_feeder(void *arg) {
+    static int32_t acc[XSDK_AUDIO_FRAME_SAMPLES * 2];
+    (void)arg;
+    for (;;) {
+        float *fr = NULL;
+        int i, c;
+        NTSTATUS st = xsdk_audio_next_frame(1000, &fr);
+        if (st == (NTSTATUS)0xC0000008) break;   /* STATUS_INVALID_HANDLE: gesloten */
+        if (!NT_SUCCESS(st) || !fr) continue;
+        memset(acc, 0, sizeof(acc));
+        ALOCK();
+        for (i = 0; i < NCH; i++) mix_chan(&ch[i], acc, XSDK_AUDIO_FRAME_SAMPLES);
+        for (i = 0; i < nloops; i++) mix_chan(&loopch[i], acc, XSDK_AUDIO_FRAME_SAMPLES);
+        if (musicOn) mix_chan(&musch, acc, XSDK_AUDIO_FRAME_SAMPLES);
+        mix_chan(&voich, acc, XSDK_AUDIO_FRAME_SAMPLES);
+        AUNLOCK();
+        for (i = 0; i < XSDK_AUDIO_FRAME_SAMPLES; i++) {
+            float l = (float)acc[i * 2] * (1.0f / 32768.0f), r = (float)acc[i * 2 + 1] * (1.0f / 32768.0f);
+            if (l > 1.0f) l = 1.0f;
+            if (l < -1.0f) l = -1.0f;
+            if (r > 1.0f) r = 1.0f;
+            if (r < -1.0f) r = -1.0f;
+            fr[XSDK_AUDIO_FRONT_LEFT * XSDK_AUDIO_FRAME_SAMPLES + i] = l;
+            fr[XSDK_AUDIO_FRONT_RIGHT * XSDK_AUDIO_FRAME_SAMPLES + i] = r;
+        }
+        for (c = 2; c < XSDK_AUDIO_CHANNELS; c++)
+            for (i = 0; i < XSDK_AUDIO_FRAME_SAMPLES; i++) fr[c * XSDK_AUDIO_FRAME_SAMPLES + i] = 0.0f;
+        xsdk_audio_queue_frame();
+    }
+    return NULL;
+}
+static void audio_pump(void) {}
+static void audio_start(void) {
+    pthread_t th;
+    NTSTATUS st = xsdk_audio_open(0);
+    if (!NT_SUCCESS(st)) { plat_log("xsdk_audio_open mislukt: 0x%08X", (unsigned)st); return; }
+    if (pthread_create(&th, NULL, audio_feeder, NULL) != 0) { plat_log("geluidsthread mislukt"); return; }
+    pthread_detach(th);
+    audioOk = 1;
+}
+#else
+static void audio_start(void) { xenon_sound_init(); audioOk = 1; }
 static void audio_pump(void) {
     static int32_t acc[1024 * 2];
     static uint16_t out[1024 * 2];
@@ -329,6 +406,7 @@ static void audio_pump(void) {
         xenon_sound_submit(out, (int)sizeof(out));
     }
 }
+#endif
 
 void plat_audio_init(const char *const *names, int n, const char *const *ln, int nl) {
     int i;
@@ -336,45 +414,181 @@ void plat_audio_init(const char *const *names, int n, const char *const *ln, int
     for (i = 0; i < n && i < NSFX; i++) { snprintf(nm, sizeof(nm), "sfx_%s.wav", names[i]); load_wav(nm, &sfx[i]); }
     for (i = 0; i < nl && i < NLOOP; i++) { snprintf(nm, sizeof(nm), "sfx_%s.wav", ln[i]); load_wav(nm, &loops[i]); }
     nsfx = n < NSFX ? n : NSFX; nloops = nl < NLOOP ? nl : NLOOP;
-    xenon_sound_init();
-    audioOk = 1;
+    audio_start();
 }
 
 void plat_sfx(int id, float vol) {
     int i, best = 0;
     if (!audioOk || id < 0 || id >= nsfx || !sfx[id].pcm || vol <= 0.01f) return;
+    ALOCK();
     for (i = 0; i < NCH; i++) { if (!ch[i].on) { best = i; break; } if (ch[i].pos > ch[best].pos) best = i; }
     chan_start(&ch[best], &sfx[id], vol * 0.8f, 0, 1.0f);
+    AUNLOCK();
 }
 
 void plat_loop(int id, float vol, float rate) {
     Chan *c;
     if (!audioOk || id < 0 || id >= nloops || !loops[id].pcm) return;
     c = &loopch[id];
-    if (vol <= 0.01f) { c->on = 0; return; }
+    ALOCK();
+    if (vol <= 0.01f) { c->on = 0; AUNLOCK(); return; }
     if (!c->on) chan_start(c, &loops[id], vol, 1, rate);
     c->vol = vol;
     c->step = (double)loops[id].rate / 48000.0 * (rate > 0.05f ? rate : 1.0f);
+    AUNLOCK();
 }
 
 void plat_music(int on) {
     if (!audioOk) return;
-    if (on && !musicLoaded) { musicLoaded = 1; if (load_mp3("music.mp3", &music)) chan_start(&musch, &music, 0.55f, 1, 1.0f); }
+    if (on && !musicLoaded) {
+        Snd m;
+        musicLoaded = 1;
+        if (load_mp3("music.mp3", &m)) { ALOCK(); music = m; chan_start(&musch, &music, 0.55f, 1, 1.0f); AUNLOCK(); }
+    }
+    ALOCK();
     musicOn = on;
     musch.vol = voich.on ? 0.22f : 0.55f;   /* zachter tijdens een stem */
+    AUNLOCK();
 }
 
 void plat_voice(const char *key, float vol) {
     char nm[96];
+    Snd v;
+    ALOCK();
     voich.on = 0;
     free(voice.pcm);
     memset(&voice, 0, sizeof(voice));
+    AUNLOCK();
     if (!audioOk || !key || vol <= 0.01f) return;
     snprintf(nm, sizeof(nm), "vo_%s.mp3", key);
-    if (load_mp3(nm, &voice)) chan_start(&voich, &voice, vol > 1.0f ? 1.0f : vol, 0, 1.0f);
+    if (load_mp3(nm, &v)) { ALOCK(); voice = v; chan_start(&voich, &voice, vol > 1.0f ? 1.0f : vol, 0, 1.0f); AUNLOCK(); }
     else plat_log("stem niet geladen: %s", nm);
 }
 
+#ifdef SGB_XSDK
+/* ------------------------------------------------------------------ beeld (xsdk) */
+
+static int g_fbW, g_fbH, g_presentOk;
+static uint32_t *g_rows;   /* het tv-beeld, lineair; xsdk zet het in tegels in de frontbuffer */
+static XsdkTexture g_frameTex;
+
+static void fb_init(void) {
+    uint32_t w = 0, h = 0;
+    NTSTATUS st = xsdk_gpu_open();
+    if (!NT_SUCCESS(st)) { plat_log("xsdk_gpu_open mislukt: 0x%08X", (unsigned)st); return; }
+    st = xsdk_present_open(XSDK_DISPLAY_720P, 2, 1, &w, &h);
+    if (!NT_SUCCESS(st)) { plat_log("xsdk_present_open mislukt: 0x%08X", (unsigned)st); return; }
+    g_fbW = (int)w; g_fbH = (int)h;
+    st = xsdk_texture_init(&g_frameTex, XSDK_FORMAT_A8R8G8B8, w, h, 1, true);
+    if (!NT_SUCCESS(st)) { plat_log("xsdk_texture_init mislukt: 0x%08X", (unsigned)st); return; }
+    g_rows = (uint32_t *)malloc((size_t)w * h * 4);
+    g_presentOk = g_rows != NULL;
+}
+
+static void present(void) {
+    int sw, sh, x, y;
+    uint32_t address;
+    NTSTATUS st;
+    const uint8_t *src = swgl_pixels(&sw, &sh);
+    static int *xmap;
+    static int xmapW;
+    if (!g_presentOk || !src) return;
+    if (xmapW != g_fbW) { free(xmap); xmap = (int *)malloc(sizeof(int) * (size_t)g_fbW); xmapW = g_fbW; for (x = 0; x < g_fbW; x++) xmap[x] = x * sw / g_fbW; }
+    for (y = 0; y < g_fbH; y++) {
+        const uint8_t *row = src + (size_t)(sh - 1 - y * sh / g_fbH) * sw * 4;   /* SWGL: rij 0 = onder */
+        uint32_t *o = g_rows + (size_t)y * g_fbW;
+        for (x = 0; x < g_fbW; x++) {
+            const uint8_t *p = row + xmap[x] * 4;
+            /* 0xAARRGGBB, little endian opgeslagen: vanuit de big-endian processor B,G,R,A */
+            o[x] = ((uint32_t)p[2] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[0] << 8) | 0xFFu;
+        }
+    }
+    st = xsdk_present_begin(&address, 5000);
+    if (!NT_SUCCESS(st)) { plat_log("xsdk_present_begin mislukt: 0x%08X", (unsigned)st); return; }
+    xsdk_texture_attach(&g_frameTex, xsdk_present_pixels(address));
+    xsdk_texture_upload_rows(&g_frameTex, 0, 0, (uint32_t)g_fbH, g_rows, (uint32_t)g_fbW * 4);
+    xsdk_present_end();
+}
+
+/* ------------------------------------------------------------------ controller (xsdk) */
+
+static void pad_poll(void) {
+    INPUT_STATE st;
+    const INPUT_GAMEPAD *g;
+    float ax[6];
+    unsigned b = 0, k;
+    memset(&st, 0, sizeof(st));
+    if (XamInputGetState(0, 0, &st) != ERROR_SUCCESS) { fe_pad_input(0, NULL, 0, ""); return; }
+    g = &st.gamepad;
+    k = g->buttons;
+    ax[0] = g->thumb_lx / 32767.0f; ax[1] = -g->thumb_ly / 32767.0f;   /* 360: omhoog = +, de game: omlaag = + */
+    ax[2] = g->thumb_rx / 32767.0f; ax[3] = -g->thumb_ry / 32767.0f;
+    ax[4] = g->left_trigger / 255.0f; ax[5] = g->right_trigger / 255.0f;
+    if (k & INPUT_GAMEPAD_A) b |= 1u << PB_A;
+    if (k & INPUT_GAMEPAD_B) b |= 1u << PB_B;
+    if (k & INPUT_GAMEPAD_X) b |= 1u << PB_X;
+    if (k & INPUT_GAMEPAD_Y) b |= 1u << PB_Y;
+    if (k & INPUT_GAMEPAD_LEFT_SHOULDER) b |= 1u << PB_LB;
+    if (k & INPUT_GAMEPAD_RIGHT_SHOULDER) b |= 1u << PB_RB;
+    if (g->left_trigger > 100) b |= 1u << PB_LT;
+    if (g->right_trigger > 100) b |= 1u << PB_RT;
+    if (k & INPUT_GAMEPAD_BACK) b |= 1u << PB_BACK;
+    if (k & INPUT_GAMEPAD_START) b |= 1u << PB_START;
+    if (k & INPUT_GAMEPAD_LEFT_THUMB) b |= 1u << PB_L3;
+    if (k & INPUT_GAMEPAD_RIGHT_THUMB) b |= 1u << PB_R3;
+    if (k & INPUT_GAMEPAD_DPAD_UP) b |= 1u << PB_UP;
+    if (k & INPUT_GAMEPAD_DPAD_DOWN) b |= 1u << PB_DOWN;
+    if (k & INPUT_GAMEPAD_DPAD_LEFT) b |= 1u << PB_LEFT;
+    if (k & INPUT_GAMEPAD_DPAD_RIGHT) b |= 1u << PB_RIGHT;
+    fe_pad_input(1, ax, b, "Xbox 360 Controller");
+}
+
+/* ------------------------------------------------------------------ start (xsdk) */
+
+static int find_data(void) {
+    static const char *roots[] = {"game:", "game:/SmallGiveawayBike1", "usb:/SmallGiveawayBike1", "hdd:/SmallGiveawayBike1", "usb1:/SmallGiveawayBike1"};
+    int i;
+    for (i = 0; i < (int)(sizeof(roots) / sizeof(roots[0])); i++) {
+        char p[300];
+        FILE *f;
+        snprintf(p, sizeof(p), "%s/data/font.raw", roots[i]);
+        f = fopen(p, "rb");
+        if (f) {
+            fclose(f);
+            snprintf(DATA, sizeof(DATA), "%s/data", roots[i]);
+            snprintf(BASE, sizeof(BASE), "%s/save", roots[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int main(void) {
+    xsdk_log_write("Small Giveaway Bike 1 - Xbox 360 (xsdk, .xex)");
+    if (!find_data()) {
+        xsdk_log_write("Kan de map data niet vinden naast default.xex. Zet de map data in dezelfde map als default.xex.");
+        return 1;
+    }
+    mkdir(BASE, 0777);
+    settings_load();
+    if (plat_load_int("xres", 0) == 1) { RW = 853; RH = 480; }   /* scherper maar trager */
+    plat_log("SGB Xbox 360 (xsdk): data %s, saves %s, beeld %dx%d", DATA, BASE, RW, RH);
+    fb_init();
+    swgl_init(RW, RH);
+    plat_log("GL: %s / %s, tv %dx%d", glGetString(GL_RENDERER), glGetString(GL_VERSION), g_fbW, g_fbH);
+    fe_set_desktop(0);
+    fe_init(1024, 768);
+    for (;;) {
+        pad_poll();
+        fe_resize_viewport(RW, RH);
+        fe_frame(plat_time());
+        present();
+        audio_pump();
+    }
+    return 0;
+}
+
+#else /* libxenon */
 /* ------------------------------------------------------------------ beeld */
 
 struct ati_info {
@@ -494,3 +708,4 @@ int main(void) {
     }
     return 0;
 }
+#endif /* libxenon */

@@ -14,3 +14,5 @@ tools/*.log
 windows/
 build-win/
 rel/
+Xenon/build-xsdk/
+Xenon/default.xex

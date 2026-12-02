@@ -1,0 +1,36 @@
+# Xbox 360 als default.xex (xsdk, github.com/xenosworks/xsdk, MIT): draait onder de Xbox-kernel op een RGH/JTAG-console
+# en start vanuit het dashboard, Aurora of XeXMenu. Gebruik:
+#   make -f Xenon/Makefile.xsdk XSDK=<map met xsdk, na 'make build/libxsdk.a'> XSDK_GCC=<toolchain-map>
+# (zie de job xbox360-xex in .github/workflows/build.yml)
+XSDK ?= $(HOME)/xsdk
+XSDK_GCC ?= $(HOME)/xsdk-gcc
+VERSION ?= 0.0.0.0
+TC := $(XSDK_GCC)/bin/powerpc-xsdk-elf-
+CC := $(TC)gcc
+
+BUILD := Xenon/build-xsdk
+SRC := Xenon/main_xenon.c $(wildcard Game/*.c) $(wildcard Render/*.c)
+OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SRC))
+
+CFLAGS := -mcpu=cell -fno-pic -std=gnu17 -O2 -ffast-math -g0 -Wall -Wno-unused-parameter -Wno-unused-function \
+	-Wno-misleading-indentation -DSGB_XSDK -DSGB_XENON -DSGB_SWGL -I$(XSDK)/include -IXenon -MMD -MP
+LDFLAGS := -static -nostdlib -T $(XSDK)/src/xsdk.ld
+LIBS := -Wl,--start-group -lstdc++ $(XSDK)/build/libxsdk.a -lc -lm -lgcc -Wl,--end-group
+
+all: Xenon/default.xex
+
+Xenon/default.xex: $(BUILD)/SmallGiveawayBike1.elf
+	python3 $(XSDK)/tools/elf2xex.py --title-id 0x53474231 --title-name "Small Giveaway Bike 1" \
+		--version $(VERSION) --stack-size 0x400000 $< $@
+
+$(BUILD)/SmallGiveawayBike1.elf: $(OBJ)
+	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJ) -o $@ $(LIBS)
+
+$(BUILD)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(BUILD) Xenon/default.xex
+
+-include $(OBJ:.o=.d)
