@@ -6,6 +6,7 @@
 #include "../Game/human.h"
 #include "../Game/pro_models.h"
 #include "../Game/pro_jobs.h"
+#include "../Game/nljobs.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -693,6 +694,8 @@ void r_build_models(Renderer *r) {
         if (!hd) BUILD(r->car[i], model_car(&m, i));   /* PRO-auto's: pro_jobs.c */
         BUILD(r->carLo[i], model_car_lo(&m, i));
     }
+    BUILD(r->bus, model_bus(&m));       /* v7.4.0 */
+    BUILD(r->plane, model_plane(&m));
     g_autoMat = 0;
     for (i = 1; i < 4; i++) BUILD(r->weapon[i], model_weapon(&m, i));
     BUILD(r->cash, model_cash(&m));
@@ -1300,6 +1303,72 @@ void r_draw_scene(Renderer *r, Game *g) {
     draw_scene_one(r, g);
 }
 
+/* v7.4.0: de Europakaart als grond onder het vliegtuig. Met het UI-programma: aPos = (x, z) op de grond, uProj = VP * M
+ * (M zet (a, b) om naar (a, 0, b)). Een raster van kleine vlakjes rond de camera (SWGL interpoleert lineair); de nevel
+ * komt er in een tweede, optellende pass overheen: kaart * (1 - f) + nevelkleur * f. */
+static void draw_eu_ground(Renderer *r, Game *g, float fogStart, float fogEnd) {
+    enum { N = 24 };
+    static UIVtx vb[2][N * N * 6];
+    float R = fogEnd + 150.0f, cell = 2.0f * R / N, x0, z0, fu[N + 1][N + 1], fv[N + 1][N + 1], ff[N + 1][N + 1];
+    int i, j, n = 0, pass;
+    M4 M, P;
+    if (!r->euTried) {
+        PlatImage img;
+        r->euTried = 1;
+        memset(&img, 0, sizeof(img));
+        if (plat_load_image("eu_map.png", &img) && img.rgba) { tex_from_rgba(&r->euTex, img.w, img.h, img.rgba, 1, 0); r->euOk = 1; }
+        plat_free_image(&img);
+    }
+    x0 = floorf((r->cam.x - R) / cell) * cell; z0 = floorf((r->cam.z - R) / cell) * cell;
+    for (j = 0; j <= N; j++)
+        for (i = 0; i <= N; i++) {
+            float x = x0 + i * cell, z = z0 + j * cell, dx = x - r->cam.x, dz = z - r->cam.z, dy = r->cam.y;
+            float d = sqrtf(dx * dx + dz * dz + dy * dy);
+            nlj_eu_uv(g, x, z, &fu[j][i], &fv[j][i]);
+            ff[j][i] = clampf((d - fogStart) / (fogEnd - fogStart + 1.0f), 0, 1);
+        }
+    for (j = 0; j < N; j++)
+        for (i = 0; i < N; i++) {
+            static const int cx[6] = {0, 1, 1, 0, 1, 0}, cz[6] = {0, 0, 1, 0, 1, 1};
+            int k;
+            for (k = 0; k < 6; k++) {
+                int a = i + cx[k], b = j + cz[k];
+                float f = ff[b][a];
+                UIVtx *v0 = &vb[0][n], *v1 = &vb[1][n];
+                v0->x = v1->x = x0 + a * cell; v0->y = v1->y = z0 + b * cell;
+                v0->u = v1->u = fu[b][a]; v0->v = v1->v = fv[b][a];
+                v0->r = v0->g = v0->b = (uint8_t)((1.0f - f) * 255.0f); v0->a = 255;
+                v1->r = (uint8_t)(r->fogCol[0] * f * 255.0f); v1->g = (uint8_t)(r->fogCol[1] * f * 255.0f); v1->b = (uint8_t)(r->fogCol[2] * f * 255.0f); v1->a = 0;
+                n++;
+            }
+        }
+    memset(&M, 0, sizeof(M));
+    M.m[0] = 1.0f; M.m[6] = 1.0f; M.m[15] = 1.0f;
+    P = m4_mul(r->vp, M);
+    glUseProgram(r->progU);
+    glUniformMatrix4fv(r->uProj, 1, GL_FALSE, P.m);
+    glUniform1i(r->uTex, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    for (pass = 0; pass < 2; pass++) {
+        if (pass == 0) { glDisable(GL_BLEND); glDepthMask(GL_TRUE); glBindTexture(GL_TEXTURE_2D, r->euOk ? r->euTex.id : r->white.id); }
+        else { glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE); glDepthMask(GL_FALSE); glBindTexture(GL_TEXTURE_2D, r->white.id); }
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(UIVtx), &vb[pass][0].x);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(UIVtx), &vb[pass][0].u);
+        glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(UIVtx), &vb[pass][0].r);
+        glDrawArrays(GL_TRIANGLES, 0, n);
+        r->drawCalls++;
+    }
+    glDisable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_CULL_FACE);
+    glUseProgram(r->progW);
+}
+
 static void draw_scene_one(Renderer *r, Game *g) {
     float aspect = (float)r->W / (float)(r->H > 0 ? r->H : 1);
     float fogEnd = g->drawDist * (1.0f - 0.35f * r->rain), fogStart = fogEnd * 0.45f;   /* regen: minder zicht */
@@ -1414,7 +1483,8 @@ static void draw_scene_one(Renderer *r, Game *g) {
     glUniform1f(r->wUnlit, 0.0f);
     tint(r, 1, 1, 1);
 
-    {
+    if (g->eu) { if (!r->pass) draw_eu_ground(r, g, fogStart, fogEnd); }   /* v7.4.0: boven Europa geen NL-kaart */
+    else {
         M4 id = m4_identity();
         struct RWorld *rw = &r->rw[r->cur];
         draw_mesh(r, &rw->ground, &id);
@@ -1446,8 +1516,17 @@ static void draw_scene_one(Renderer *r, Game *g) {
         Vehicle *v = &g->veh[i];
         M4 m;
         if (!v->active) continue;
-        if (!sphere_visible(r, v->x, v->y + 0.8f, v->z, 2.5f, fogEnd)) continue;
+        if (!sphere_visible(r, v->x, v->y + 0.8f, v->z, v->special >= 2 ? 9.0f : 2.5f, v->special == 3 && g->eu ? fogEnd * 3.0f : fogEnd)) continue;
         m = v->phys ? v->pm : m4_trs_y(v->x, v->y, v->z, v->h);
+        if (v->special == 2 || v->special == 3) {   /* v7.4.0 REAL NL: bus en vliegtuig */
+            draw_mesh(r, v->special == 2 ? &r->bus : &r->plane, &m);
+            if (nsh < (int)(sizeof(shadows) / sizeof(shadows[0])) && !(v->special == 3 && v->y > 40.0f)) {
+                shadows[nsh] = v3(v->x, v->y, v->z);
+                shs[nsh][0] = v->special == 2 ? 1.4f : 3.5f; shs[nsh][1] = v->special == 2 ? 5.4f : 7.0f; shs[nsh][2] = v->h;
+                nsh++;
+            }
+            continue;
+        }
         if (v->fly) {   /* v6.0.4: vliegend: vleugels en een jet */
             int bk = v->type == VEH_BIKE;
             float wx = bk ? 0.9f : 1.45f, wy = bk ? 0.7f : 0.8f;
@@ -1785,7 +1864,26 @@ static void draw_scene_one(Renderer *r, Game *g) {
                 draw_mesh(r, &r->cp, &m);
             }
         }
-        for (k = 0; k < n; k++) {
+        if (g->nl) {   /* v7.4.0: taxi-, bus-, trein- en vluchtpunten */
+            NLMarker mk[8];
+            int q, nm = nlj_markers(g, mk, 8);
+            for (q = 0; q < nm; q++) {
+                float pulse = 0.75f + 0.25f * sinf(t * 4.0f + q);
+                float cdx = r->cam.x - mk[q].x, cdz = r->cam.z - mk[q].z;
+                M4 m;
+                if (!sphere_visible(r, mk[q].x, mk[q].h * 0.5f, mk[q].z, mk[q].r + mk[q].h, mk[q].sky ? fogEnd * 4.0f : fogEnd * 1.4f)) continue;
+                if (!mk[q].sky) {
+                    m = m4_mul(m4_trs_y(mk[q].x, world_ground_y(g->w, mk[q].x, mk[q].z) + 0.06f, mk[q].z, t), m4_scale(mk[q].r, 1, mk[q].r));
+                    tint(r, mk[q].cr * pulse, mk[q].cg * pulse, mk[q].cb * pulse);
+                    draw_mesh(r, &r->marker, &m);
+                }
+                if (cdx * cdx + cdz * cdz < (mk[q].r + 0.8f) * (mk[q].r + 0.8f)) continue;   /* camera staat erin: geen zuil */
+                m = m4_mul(m4_trs_y(mk[q].x, 0, mk[q].z, 0), m4_scale(mk[q].r, mk[q].h, mk[q].r));
+                tint(r, mk[q].cr * 0.4f * pulse, mk[q].cg * 0.4f * pulse, mk[q].cb * 0.4f * pulse);
+                draw_mesh(r, &r->cp, &m);
+            }
+        }
+        for (k = 0; k < n && !g->nl; k++) {
             float pulse = 0.75f + 0.25f * sinf(t * 4.0f);
             float rad = 2.4f;
             M4 m;

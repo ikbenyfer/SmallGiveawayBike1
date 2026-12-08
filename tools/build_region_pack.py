@@ -131,11 +131,22 @@ for (tx, ty) in tiles_in:
         for dy in (-1, 0, 1):
             grow.add((tx + dx, ty + dy))
 tiles_in = {t for t in grow if tx0 <= t[0] <= tx1 and ty0 <= t[1] <= ty1}
-print("tegels in de regio:", len(tiles_in))
+# v7.4.0: losse gebieden buiten de gemeenten (RD-rechthoek): Schiphol (vliegtuigmissie, trein vanaf Beverwijk)
+EXTRA = [("Schiphol", 113500, 479000, 117000, 482500)]
+HB_T = (tx0, ty0, tx1, ty1)   # de overzichtskaart blijft alleen Heemskerk + Beverwijk
+for nm, ex0, ey0, ex1, ey1 in EXTRA:
+    for ty in range(int(ey0 // TILE), int((ey1 - 1) // TILE) + 1):
+        for tx in range(int(ex0 // TILE), int((ex1 - 1) // TILE) + 1):
+            tiles_in.add((tx, ty))
+tx0, ty0 = min(t[0] for t in tiles_in), min(t[1] for t in tiles_in)
+tx1, ty1 = max(t[0] for t in tiles_in), max(t[1] for t in tiles_in)
+ntx, nty = tx1 - tx0 + 1, ty1 - ty0 + 1
+print("tegels in de regio:", len(tiles_in), "raster %d x %d" % (ntx, nty))
 
 # ------------------------------------------------------------------ downloaden per blok van 1 km
 BLOCK = 4  # tegels per blok
-blocks = sorted({((tx - tx0) // BLOCK, (ty - ty0) // BLOCK) for (tx, ty) in tiles_in})
+BX0, BY0 = HB_T[0], HB_T[1]   # blokken blijven op het oude raster (dan klopt de cache)
+blocks = sorted({((tx - BX0) // BLOCK, (ty - BY0) // BLOCK) for (tx, ty) in tiles_in})
 print("blokken van 1 km:", len(blocks))
 
 buildings = {}   # id -> (h, ring)
@@ -194,7 +205,7 @@ def landuse_code(t):
 
 
 for bi, (bx, by) in enumerate(blocks):
-    x0, y0 = (tx0 + bx * BLOCK) * TILE, (ty0 + by * BLOCK) * TILE
+    x0, y0 = (BX0 + bx * BLOCK) * TILE, (BY0 + by * BLOCK) * TILE
     x1, y1 = x0 + BLOCK * TILE, y0 + BLOCK * TILE
     tag = "%d_%d" % (int(x0), int(y0))
     sys.stdout.write("\rblok %d/%d %s   " % (bi + 1, len(blocks), tag))
@@ -394,7 +405,8 @@ for label, q in (("Beverwijk - centrum (Breestraat)", "Breestraat Beverwijk"),
                  ("Heemskerk - centrum", "Maerten van Heemskerckplein Heemskerk"),
                  ("Station Heemskerk", "Stationsplein Heemskerk"),
                  ("Wijk aan Zee", "Voorstraat Wijk aan Zee"),
-                 ("Beverwijkse Bazaar", "Montageweg Beverwijk")):
+                 ("Beverwijkse Bazaar", "Montageweg Beverwijk"),
+                 ("Schiphol Airport", "Stationsplein-ZW Schiphol")):
     d = get_json("https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=%s&rows=1&fl=centroide_rd,weergavenaam" % urllib.parse.quote(q), "start_%s.json" % q.replace(" ", "_"))
     docs = d["response"]["docs"]
     if docs and "centroide_rd" in docs[0]:
@@ -425,8 +437,9 @@ print("pakket: %s, %.1f MB (ruw %.1f MB)" % (OUT_PAK, os.path.getsize(OUT_PAK) /
 
 # ------------------------------------------------------------------ overzichtskaart (6 m per pixel)
 MPP = 6.0
-W = int(ntx * TILE / MPP)
-H = int(nty * TILE / MPP)
+tx0, ty0, tx1, ty1 = HB_T
+W = int((tx1 - tx0 + 1) * TILE / MPP)
+H = int((ty1 - ty0 + 1) * TILE / MPP)
 img = Image.new("RGB", (W, H), (44, 46, 54))
 dr = ImageDraw.Draw(img)
 X0, Y1 = tx0 * TILE, (ty1 + 1) * TILE
@@ -438,6 +451,7 @@ def px(p):
 
 TCOL = {0: (150, 156, 128), 1: (112, 162, 82), 2: (62, 112, 56), 3: (156, 150, 96), 4: (178, 174, 164), 5: (222, 210, 160),
         6: (98, 140, 72), 7: (118, 150, 102), 8: (122, 112, 104), 9: (140, 120, 120)}
+tiles = {t: d for t, d in tiles.items() if tx0 <= t[0] <= tx1 and ty0 <= t[1] <= ty1}
 for (tx, ty) in tiles:
     x0, y0 = tx * TILE, ty * TILE
     dr.rectangle([px((x0, y0 + TILE)), px((x0 + TILE, y0))], fill=(140, 150, 122))

@@ -55,6 +55,7 @@ typedef struct {
     int phys, fly;     /* v6.0.4: rijdt met physics (pm = modelmatrix); vliegend (vleugels + jet) */
     float vy, fp, fr;  /* v6.1.0: arcade-vliegen: verticale snelheid, neus op/neer, rollen */
     M4 pm;
+    int special;       /* v7.4.0 REAL NL: 0 gewoon, 1 taxi, 2 bus, 3 vliegtuig (Game/nljobs.c) */
 } Vehicle;
 
 typedef struct {
@@ -64,6 +65,7 @@ typedef struct {
     float lay;  /* 0..1 omgevallen */
     int cop, shot;
     float hp, shootCool;
+    int nlrole; float ntx, ntz;   /* v7.4.0: passagier (1 wacht, 2 stapt in, 3 stapt uit) en looppunt */
 } Ped;
 
 typedef struct {
@@ -178,6 +180,20 @@ typedef struct {
     Craft craft;
     PDesign design;
     float physSaveX, physSaveZ, physSaveH;
+
+    /* v7.4.0 REAL NL: taxi, bus en vliegtuig (Game/nljobs.c) */
+    double nlOx, nlOy;        /* RD van wereldpunt (0,0): x = rx - nlOx, z = nlOy - ry */
+    int job, jobPhase, jobLine, jobStop, jobOnboard, jobBoardN, jobAlightN, jobPaxSlot;
+    float jobT, jobPhaseT, jobTX, jobTZ, jobFare, jobLimit;
+    long jobEarn;
+    char jobDest[48], jobHud[128];
+    int busMenu;              /* 1 = de frontend opent het buslijn-menu */
+    int vehTaxi, vehBus, vehPlane;
+    int eu, euLeg;            /* vlucht door Europa: 1 = boven de Europakaart, euLeg = volgende stad */
+    float euOx, euOz, euSaveX, euSaveZ, euSaveH, euSaveDraw;
+    int travelReq; float travelX, travelZ, travelH;   /* trein: de frontend verplaatst je en wacht op de kaart */
+    float trainCool;
+    int statFares, statStops, statFlights;
 } Game;
 
 void game_init(Game *g, World *w);

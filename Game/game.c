@@ -5,6 +5,7 @@
 #include "home.h"
 #include "biz.h"
 #include "models.h"
+#include "nljobs.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -560,7 +561,8 @@ static void update_missions(Game *g, float dt) {
 
 int game_targets(const Game *g, V3 *out, int max) {
     int n = 0, i;
-    if (g->nl || g->mission < 0) return 0;   /* geen missie-cirkels in de stad */
+    if (g->nl) return nlj_targets(g, out, max);   /* v7.4.0: taxi-, bus- en vluchtdoelen */
+    if (g->mission < 0) return 0;   /* geen missie-cirkels in de stad */
     if (g->mission < 0) {
         for (i = 0; i < NMISSIONS && n < max; i++) {
             out[n] = g->mdef[i].giver;
@@ -600,7 +602,7 @@ int game_near_vehicle(const Game *g) {
         if (!v->active || v->police) continue;
         if (v->traffic && fabsf(v->speed) > 5.0f) continue;
         dx = v->x - g->p.x; dz = v->z - g->p.z; d2 = dx * dx + dz * dz;
-        lim = v->type == VEH_BIKE ? 2.0f : 3.2f;
+        lim = v->type == VEH_BIKE ? 2.0f : (v->special == 2 ? 6.5f : (v->special == 3 ? 8.0f : 3.2f));
         if (d2 < lim * lim && d2 < bd) { bd = d2; best = i; }
     }
     return best;
@@ -636,13 +638,15 @@ static void enter_vehicle(Game *g, int idx) {
     g->statEnter++;
     game_sfx(g, SFX_DOOR, v->x, v->z);
     vo_bark(g, v->type == VEH_BIKE ? VB_BIKEIN : VB_CARIN, 0.3f);
+    if (g->nl) nlj_enter(g, idx);
 }
 
 static void exit_vehicle(Game *g) {
     Vehicle *v = &g->veh[g->p.veh];
     V3 r = right_of(v->h);
-    float side = v->type == VEH_BIKE ? 0.9f : 1.7f;
+    float side = v->type == VEH_BIKE ? 0.9f : (v->special == 2 ? 2.2f : (v->special == 3 ? 4.0f : 1.7f));
     float nx, nz;
+    if (g->nl && !nlj_can_exit(g)) return;
     if (fabsf(v->speed) > 6.0f) { game_message(g, "Slow down first!", 1.5f); return; }
     if (v->phys) {   /* v6.0.4: weer gewoon op de grond, rechtop */
         v->phys = 0; g->craft.active = 0; g->pcarVeh = -1;
@@ -662,6 +666,7 @@ static void exit_vehicle(Game *g) {
     g->p.veh = -1;
     g->p.cool = 0.5f;
     game_sfx(g, SFX_DOOR, v->x, v->z);
+    if (g->nl) nlj_exit(g);
 }
 
 static void collide_vehicles(Game *g, Vehicle *a) {
@@ -709,11 +714,12 @@ static void vehicle_world_collide(Game *g, Vehicle *v) {
         hit |= world_push_circle(g->w, &v->x, &v->z, 0.5f, v->y + 0.2f, &nx, &nz);
     } else {
         V3 f = fwd_of(v->h);
-        int k;
-        for (k = -1; k <= 1; k += 2) {
-            float cx = v->x + f.x * 1.15f * k, cz = v->z + f.z * 1.15f * k, ox = cx, oz = cz;
+        int k, big = v->special == 2 || v->special == 3;
+        float off = v->special == 2 ? 3.6f : (v->special == 3 ? 3.0f : 1.15f), rad = big ? 1.3f : 0.95f;
+        for (k = -1; k <= 1; k += big ? 1 : 2) {
+            float cx = v->x + f.x * off * k, cz = v->z + f.z * off * k, ox = cx, oz = cz;
             float tx, tz;
-            if (world_push_circle(g->w, &cx, &cz, 0.95f, v->y + 0.2f, &tx, &tz)) {
+            if (world_push_circle(g->w, &cx, &cz, rad, v->y + 0.2f, &tx, &tz)) {
                 v->x += cx - ox; v->z += cz - oz;
                 nx += tx; nz += tz; hit = 1;
             }
@@ -741,6 +747,8 @@ static void drive_vehicle(Game *g, Vehicle *v, float thr, float brk, float steer
     int bike = v->type == VEH_BIKE;
     float maxF = bike ? 11.5f : 19.0f, acc = bike ? 4.8f : 6.5f, brake = bike ? 10.0f : 13.0f, maxR = bike ? -2.0f : -6.0f;
     float steerK = bike ? 1.35f : 0.95f;
+    if (v->special == 2) { maxF = 15.0f; acc = 3.6f; brake = 9.0f; steerK = 0.8f; maxR = -4.0f; }   /* v7.4.0 bus */
+    else if (v->special == 3) { maxF = 32.0f; acc = 7.0f; brake = 10.0f; steerK = 0.7f; }          /* vliegtuig op de grond */
     if (v->custom) {   /* gekochte auto of motor */
         const CarDef *cd = &CARS[v->model % DEALER_MODELS];
         maxF = cd->maxF * (1.0f + 0.08f * v->eng);
@@ -1378,8 +1386,8 @@ static void pcar_spawn(Game *g, Vehicle *v) {
 /* v6.1.0: arcade-vliegen (geen rigid body meer): op de grond gewoon rijden, UP/DOWN = stijgen/dalen,
  * niets indrukken = blijven zweven, gas = jet vooruit, sturen = draaien. Het model kantelt alleen voor het oog. */
 static void fly_drive(Game *g, Vehicle *v, const Input *in, float dt) {
-    int bike = v->type == VEH_BIKE;
-    float gy = ph_gnd(g, v->x, v->z);
+    int bike = v->type == VEH_BIKE, plane = v->special == 3, eu = plane && g->eu;
+    float gy = eu ? 0.0f : ph_gnd(g, v->x, v->z);
     float lift = (in->up ? 1.0f : 0.0f) - (in->down ? 1.0f : 0.0f);
     float thr = in->gas ? 1.0f : (in->my > 0.5f ? (in->my - 0.3f) / 0.7f : 0.0f);
     float brk = in->brake ? 1.0f : (in->my < -0.5f ? 1.0f : 0.0f);
@@ -1392,25 +1400,26 @@ static void fly_drive(Game *g, Vehicle *v, const Input *in, float dt) {
         v->fp = approachf(v->fp, 0, 2.5f * dt);
         v->fr = bike ? v->lean : approachf(v->fr, 0, 2.5f * dt);
     } else {
-        float maxF = (bike ? 38.0f : 45.0f) * (v->custom ? 1.0f + 0.05f * v->eng : 1.0f), nx, nz;
+        float maxF = plane ? nlj_plane_speed(g) : (bike ? 38.0f : 45.0f) * (v->custom ? 1.0f + 0.05f * v->eng : 1.0f), nx, nz;
+        float climb = plane ? (eu ? 45.0f : 16.0f) : 9.0f, ceil = plane ? nlj_plane_ceiling(g) : 230.0f;
         V3 f;
-        if (thr > 0) v->speed = approachf(v->speed, maxF * thr, 13.0f * dt);
+        if (thr > 0) v->speed = approachf(v->speed, maxF * thr, (plane ? (eu ? 40.0f : 16.0f) : 13.0f) * dt);
         else if (brk > 0) v->speed = approachf(v->speed, -6.0f, 11.0f * dt);
         else v->speed = approachf(v->speed, 0, 2.5f * dt);
         v->steer = approachf(v->steer, steer, 3.0f * dt);
         v->h = wrap_angle(v->h - v->steer * 1.55f * dt);
-        v->vy = approachf(v->vy, lift * 9.0f, (lift != 0 ? 14.0f : 7.0f) * dt);
+        v->vy = approachf(v->vy, lift * climb, (lift != 0 ? 14.0f : 7.0f) * (plane ? 2.0f : 1.0f) * dt);
         f = fwd_of(v->h);
         v->x += f.x * v->speed * dt;
         v->z += f.z * v->speed * dt;
         v->y += v->vy * dt;
-        if (v->y > 230.0f) { v->y = 230.0f; if (v->vy > 0) v->vy = 0; }
-        gy = ph_gnd(g, v->x, v->z);
+        if (v->y > ceil) { v->y = ceil; if (v->vy > 0) v->vy = 0; }
+        gy = eu ? 0.0f : ph_gnd(g, v->x, v->z);
         if (v->y < gy) {
             if (v->vy < -8.0f) { game_sfx(g, SFX_CRASH, v->x, v->z); game_damage(g, (-v->vy - 8.0f) * 2.0f); }
             v->y = gy; if (v->vy < 0) v->vy = 0;
         }
-        if (world_push_circle(g->w, &v->x, &v->z, bike ? 0.9f : 1.6f, v->y + 0.4f, &nx, &nz)) {   /* tegen een gebouw */
+        if (!eu && world_push_circle(g->w, &v->x, &v->z, bike ? 0.9f : 1.6f, v->y + 0.4f, &nx, &nz)) {   /* tegen een gebouw */
             if (fabsf(v->speed) > 12.0f && v->hitcool <= 0) {
                 game_sfx(g, SFX_CRASH, v->x, v->z);
                 game_damage(g, (fabsf(v->speed) - 12.0f) * 1.2f);
@@ -1602,6 +1611,8 @@ static void update_camera(Game *g, const Input *in, float dt) {
     int indoors = !g->nl && game_home_inside(g);
     int inStore = game_store_inside(g);
     if (indoors || inStore) wantDist = mode == MODE_CAR ? 6.0f : 3.3f;
+    if (mode == MODE_CAR && g->veh[g->p.veh].special == 2) wantDist = 15.0f;   /* v7.4.0 bus */
+    if (mode == MODE_CAR && g->veh[g->p.veh].special == 3) wantDist = g->eu ? 40.0f : 24.0f;   /* vliegtuig */
     float lx = in->lx, ly = in->ly;
     if (mode == MODE_FOOT) target = v3(g->p.x, g->p.y + 1.55f, g->p.z);
     else {
@@ -2485,6 +2496,7 @@ void game_update(Game *g, const Input *in, float dt) {
     update_shops(g);
     update_police_and_health(g, dt);
     if (!g->nl) update_missions(g, dt);
+    else nlj_update(g, in, dt);   /* v7.4.0: taxi, bus, trein en vliegtuig */
     /* v4.0: wapenwinkel en winkels lopen via store_tick (deur -> binnen -> toonbank).
      * BLOCK SPRAY blijft een drive-in: inrijden opent het menu */
     store_tick(g, dt);

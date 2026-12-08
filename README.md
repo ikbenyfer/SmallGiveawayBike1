@@ -14,6 +14,18 @@ Na elke wijziging op `main` maakt GitHub Actions automatisch een nieuwe release 
 - **Linux:** `SmallGiveawayBike1-Linux.tar.gz`
 - **Android:** `SmallGiveawayBike1-Android.apk`
 
+## v7.4.0: taxi, bus en vliegen door Europa in REAL NL (ook in VR)
+
+Nieuw in de REAL NL-modus (Heemskerk en Beverwijk, het meegeleverde kaartpakket):
+
+- **Taxi:** naast je startplek staat een gele taxi. Stap in en je krijgt klanten bij echte bushaltes. Rijd erheen en stop; de klant loopt naar de deur en stapt in. Breng hem naar de bestemming. Snel rijden levert fooi op.
+- **Bus:** stap in de bus en kies een **echte buslijn** (65, 71, 72, 73, 74, 75, 78, beide richtingen). Je rijdt de lijn langs de echte haltes. Bij elke halte wachten mensen; stop bij de halte, dan stappen mensen uit en in. Aan het eind van de lijn krijg je een bonus en kies je een nieuwe lijn.
+- **Trein naar Schiphol:** loop naar het blauwe punt bij Station Beverwijk en je reist met de trein naar **Amsterdam Airport Schiphol**. Schiphol zit nu ook in het kaartpakket, dus dit werkt offline. Bij Schiphol staat ook een blauw punt voor de terugreis.
+- **Vliegtuig:** op Schiphol staat een vliegtuig. Stijg op en vlieg hoog genoeg; dan vlieg je boven **heel Europa**: Brussel, Parijs, Madrid, Rome, Wenen, Berlijn en Kopenhagen, en terug naar Schiphol. Volg de gouden lichtbundel. Elke stad levert geld op; na de laatste stad ben je terug boven Schiphol en kun je landen.
+- **VR (Quest):** alles werkt ook in VR. Het buslijnmenu verschijnt als paneel en de opdrachtregel staat bovenin je beeld.
+- **Bronnen:** buslijnen en haltes (c) OpenStreetMap-bijdragers (ODbL). De Europakaart is gemaakt van Natural Earth (publiek domein). Gebouwen en wegen bij Schiphol: 3D BAG en PDOK (CC BY 4.0).
+- **Niet getest op de apparaten zelf.** De game bouwt op alle platforms.
+
 ## v7.3.0: Xbox 360 (gemodde console, .xex en .elf) + beeldfix webversie
 
 De game is er nu voor een **gemodde Xbox 360 (RGH of JTAG)**, in twee pakketten. Voor geen van beide is de Microsoft-SDK gebruikt.

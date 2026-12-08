@@ -14,6 +14,7 @@
 #include "../Game/biz.h"
 #include "../Game/stores.h"
 #include "../Game/voice.h"
+#include "../Game/nljobs.h"
 #define NL_MAX_AREAS 64
 #define NL_DL_R 2
 
@@ -33,7 +34,7 @@ typedef struct { char pc[8]; char name[96]; long kb; double rx, ry; } NLArea;
 #include <string.h>
 #include <stdarg.h>
 
-enum { ST_LOGO = 0, ST_LOAD, ST_MENU, ST_SETTINGS, ST_CREDITS, ST_GAME, ST_PAUSE, ST_MISSIONS, ST_NLINPUT, ST_NLLOAD, ST_BIGMAP, ST_SHOP, ST_DEALER, ST_CUSTOMS, ST_MP, ST_HOME, ST_BIZ, ST_SLOTS, ST_CONTROLS, ST_BUILD };
+enum { ST_LOGO = 0, ST_LOAD, ST_MENU, ST_SETTINGS, ST_CREDITS, ST_GAME, ST_PAUSE, ST_MISSIONS, ST_NLINPUT, ST_NLLOAD, ST_BIGMAP, ST_SHOP, ST_DEALER, ST_CUSTOMS, ST_MP, ST_HOME, ST_BIZ, ST_SLOTS, ST_CONTROLS, ST_BUILD, ST_BUSLINE };
 enum { CTL_NONE = 0, CTL_LSTICK, CTL_RSTICK, CTL_JUMP, CTL_ACTION, CTL_GAS, CTL_BRAKE, CTL_PAUSE, CTL_UI, CTL_FIRE, CTL_WSWITCH, CTL_RUN, CTL_UP, CTL_DOWN };
 
 #define NTOUCH 10
@@ -80,6 +81,7 @@ static struct {
     int quality, tod, camSpeed, invertY, showFps, resetArm, autoAim, musicOn, sfxOn;
     /* menu */
     int pressed;
+    int travelPh; float travelT;   /* v7.4.0: treinreis (0 = geen, 1 = uitfaden, 2 = laden, 3 = infaden) */
     float fade, fadeDir;
     int fadeTarget;
     /* fps */
@@ -1217,7 +1219,7 @@ static void draw_hud(void) {
     }
     if (g->voT > 0 && g->voLine >= 0) draw_subtitle(g->voLine, H - 150, clampf(g->voT / 0.3f, 0, 1), 0);
 
-    draw_minimap();
+    if (!g->eu) draw_minimap();
     if (F.showFps) {
         snprintf(b, sizeof(b), "%.0f FPS  min %.0f  dc %d", F.fps, F.worstShown, R->drawCalls);
         ui_text(R, b, 20, 222, 18, 1, 1, 0.6f, 1, 0);
@@ -1290,14 +1292,25 @@ static void draw_hud(void) {
             snprintf(F.street, sizeof(F.street), "%s", sn ? sn : "");
             F.streetT = 0.4f;
         }
-        if (F.street[0]) {
+        if (F.street[0] && !g->eu) {
             float tw = ui_text_w(R, F.street, 30);
             ui_rect(R, W * 0.5f - tw * 0.5f - 20, 12, tw + 40, 48, 0, 0, 0, 0.55f);
             ui_text(R, F.street, W * 0.5f, 18, 30, 1, 1, 1, 1, 1);
         }
-        if (!ns_ready_at(g->p.x, g->p.z)) ui_text(R, "LOADING MAP...", W * 0.5f, 70, 24, 1, 0.85f, 0.4f, 0.6f + 0.4f * sinf(F.t * 6), 1);
+        if (g->eu) ;
+        else if (!ns_ready_at(g->p.x, g->p.z)) ui_text(R, "LOADING MAP...", W * 0.5f, 70, 24, 1, 0.85f, 0.4f, 0.6f + 0.4f * sinf(F.t * 6), 1);
         else if (ns_offline_hole(g->p.x, g->p.z)) ui_text(R, "NO MAP DATA HERE (offline / not downloaded)", W * 0.5f, 70, 20, 1, 0.5f, 0.5f, 1, 1);
-        ui_text(R, "3D BAG + PDOK (CC BY 4.0)", 20, 246, 14, 0.9f, 0.9f, 0.9f, 0.8f, 0);
+        if (!g->eu) ui_text(R, "3D BAG + PDOK (CC BY 4.0)", 20, 246, 14, 0.9f, 0.9f, 0.9f, 0.8f, 0);
+        else ui_text(R, "Map: Natural Earth", 20, 20, 14, 0.9f, 0.9f, 0.9f, 0.8f, 0);
+        if (g->jobHud[0]) {   /* v7.4.0: taxi / bus / vlucht */
+            float tw = ui_text_w(R, g->jobHud, 24), yy = g->eu ? 14.0f : 100.0f;
+            float cr = g->job == JOB_TAXI ? 1.0f : (g->job == JOB_BUS ? 0.35f : 1.0f);
+            float cg = g->job == JOB_TAXI ? 0.85f : (g->job == JOB_BUS ? 0.85f : 0.8f);
+            float cb = g->job == JOB_TAXI ? 0.2f : (g->job == JOB_BUS ? 1.0f : 0.3f);
+            ui_rect(R, W * 0.5f - tw * 0.5f - 18, yy, tw + 36, 38, 0, 0, 0, 0.6f);
+            ui_rect(R, W * 0.5f - tw * 0.5f - 18, yy, 6, 38, cr, cg, cb, 1);
+            ui_text(R, g->jobHud, W * 0.5f, yy + 6, 24, 1, 1, 1, 1, 1);
+        }
     }
     ui_text(R, g_desktop ? "M = MAP" : "TAP MAP", 116, 222, 14, 1, 1, 1, 0.55f, 1);
     draw_mp_hud();
@@ -1766,13 +1779,18 @@ static void nl_tick(void) {
         w->poi[POI_SPAWN] = v3(sx, 0, sz);
         w->spawn_heading = sh;
         for (k = 0; k < POI_COUNT; k++) w->poi[k] = w->poi[POI_SPAWN];
-        w->npark = 2;
-        w->park[0].type = VEH_BIKE; w->park[0].variant = 0;
-        w->park[1].type = VEH_CAR; w->park[1].variant = 1;
-        w->park[0].x = w->park[1].x = sx; w->park[0].z = w->park[1].z = sz; w->park[0].h = w->park[1].h = sh;
+        w->npark = 5;   /* v7.4.0: fiets, auto, taxi, bus, vliegtuig (nlj_setup maakt er taxi/bus/vliegtuig van) */
+        for (k = 0; k < 5; k++) {
+            w->park[k].type = k == 0 ? VEH_BIKE : VEH_CAR; w->park[k].variant = k == 0 ? 0 : 1;
+            w->park[k].x = sx; w->park[k].z = sz; w->park[k].h = sh;
+        }
         w->ncash = 0; w->ngifts = 0; w->nhouses = 0;
         game_init(&F.G, w);
         nl_place_vehicles();
+        ns_origin(&F.G.nlOx, &F.G.nlOy);
+        nlj_setup(&F.G);
+        nlj_arrived(&F.G, sx, sz, sh);
+        F.travelPh = 0;
         F.mode = 1;
         apply_settings();
         ns_stats(&tiles, &nb, &nv, &fp, &fc, &fn);
@@ -1837,6 +1855,7 @@ static void bm_load_overview(void) {
 }
 
 static void bm_open(void) {
+    if (F.G.eu) { game_message(&F.G, "No map above Europe - follow the golden beam", 2.5f); return; }
     F.bmCx = F.G.p.x; F.bmCz = F.G.p.z;
     F.bmScale = F.mode == 1 ? 0.5f : 1.6f;
     F.bmTarget = 0;
@@ -2178,7 +2197,7 @@ static void draw_nl_input(void) {
         ui_text(R, ">", 870, 666, 36, 1, 1, 1, F.areaPage + 1 < pages ? 1.0f : 0.3f, 1);
     }
     if (F.delArm) ui_text(R, "Tap ? again to delete that area", 807, 720, 16, 1, 0.5f, 0.5f, 1, 1);
-    ui_text(R, "Data: 3D BAG (TU Delft/3DGI), PDOK/Kadaster - CC BY 4.0", R->W * 0.5f, R->H - 20.0f, 13, 0.7f, 0.7f, 0.7f, 1, 1);
+    ui_text(R, "Data: 3D BAG (TU Delft/3DGI), PDOK/Kadaster - CC BY 4.0. Bus lines (c) OpenStreetMap contributors (ODbL)", R->W * 0.5f, R->H - 20.0f, 13, 0.7f, 0.7f, 0.7f, 1, 1);
 }
 
 static void nl_input_tap(float x, float y, int phase) {
@@ -2585,6 +2604,97 @@ static void biz_tap(float x, float y, int phase) {
     }
 }
 
+/* ------------------------------------------------------------------ v7.4.0 REAL NL: buslijn kiezen + trein */
+
+static void busline_rect(int i, float *x, float *y, float *w, float *h) {
+    int col = i / 7, row = i % 7;
+    *x = 152.0f + col * 370.0f; *y = 150.0f + row * 70.0f; *w = 350.0f; *h = 62.0f;
+}
+
+static void draw_busline(void) {
+    Renderer *R = &F.R;
+    Game *g = &F.G;
+    char b[96];
+    int i;
+    r_draw_scene(R, g);
+    panel_on();
+    ui_begin(R);
+    ui_rect(R, 0, 0, (float)R->W, (float)R->H, 0, 0, 0, 0.7f);
+    ui_rect(R, 132, 30, 760, 700, 0.07f, 0.07f, 0.09f, 0.96f);
+    ui_rect(R, 132, 30, 760, 66, 0.15f, 0.45f, 0.85f, 1);
+    ui_text(R, "CHOOSE A BUS LINE", 512, 40, 44, 1, 1, 1, 1, 1);
+    ui_text(R, "Real lines in Heemskerk + Beverwijk - data (c) OpenStreetMap contributors (ODbL)", 512, 108, 17, 0.8f, 0.8f, 0.8f, 1, 1);
+    for (i = 0; i < NL_BUS_NLINES && i < 14; i++) {
+        const NLBusLine *l = &NL_BUS_LINES[i];
+        float x, y, w, h;
+        int pr = F.pressed == 1600 + i;
+        busline_rect(i, &x, &y, &w, &h);
+        ui_rect(R, x, y, w, h, pr ? 0.3f : 0.12f, pr ? 0.45f : 0.12f, pr ? 0.8f : 0.15f, 0.95f);
+        ui_rect(R, x, y, 74, h, 0.95f, 0.8f, 0.1f, 1);
+        ui_text(R, l->ref, x + 37, y + 12, 34, 0.1f, 0.1f, 0.1f, 1, 1);
+        snprintf(b, sizeof(b), "%.30s", l->route);
+        ui_text(R, b, x + 86, y + 6, 18, 1, 1, 1, 1, 0);
+        snprintf(b, sizeof(b), "%d stops", l->n);
+        ui_text(R, b, x + 86, y + 34, 16, 0.7f, 0.85f, 1.0f, 1, 0);
+    }
+    big_button("CANCEL", 512, 690, 36, F.pressed == 1690, 1);
+    ui_flush(R);
+}
+
+static void busline_tap(float x, float y, int phase) {
+    int i, hit = 0;
+    for (i = 0; i < NL_BUS_NLINES && i < 14; i++) {
+        float bx, by, bw, bh;
+        busline_rect(i, &bx, &by, &bw, &bh);
+        if (x > bx && x < bx + bw && y > by && y < by + bh) hit = 1600 + i;
+    }
+    if (hit_text(x, y, "CANCEL", 512, 710, 36)) hit = 1690;
+    if (phase != TOUCH_END) { F.pressed = hit; return; }
+    F.pressed = 0;
+    if (hit == 1690) { set_state(ST_GAME); return; }
+    if (hit >= 1600 && hit < 1600 + NL_BUS_NLINES) {
+        nlj_bus_start(&F.G, hit - 1600);
+        set_state(ST_GAME);
+    }
+}
+
+/* trein Station Beverwijk <-> Schiphol: uitfaden, verplaatsen, wachten op de kaart, infaden */
+static void travel_tick(float dt) {
+    Game *g = &F.G;
+    if (F.travelPh == 0) {
+        if (!g->travelReq) return;
+        F.travelPh = 1; F.travelT = 0;
+        snprintf(g->banner, sizeof(g->banner), "TRAIN");
+        snprintf(g->sub, sizeof(g->sub), "%s", nlj_at_schiphol(g) ? "to Beverwijk" : "to Schiphol Airport");
+        g->bannerT = 3.0f; g->bannerGood = 1;
+        return;
+    }
+    F.travelT += dt;
+    if (F.travelPh == 1) {
+        F.fade = clampf(F.travelT * 2.0f, 0, 1.0f) + 0.05f;
+        if (F.travelT >= 0.6f) {
+            game_teleport(g, g->travelX, g->travelZ, g->travelH);
+            g->p.speed = 0;
+            F.travelPh = 2; F.travelT = 0;
+        }
+    } else if (F.travelPh == 2) {
+        F.fade = 1.05f;
+        ns_update(g->travelX, g->travelZ);
+        if ((ns_ready_at(g->travelX, g->travelZ) && ns_busy() == 0) || F.travelT > 15.0f) {
+            float sx = g->travelX, sz = g->travelZ, sh = g->travelH;
+            ns_find_road(g->travelX, g->travelZ, &sx, &sz, &sh);
+            game_teleport(g, sx, sz, sh);
+            g->p.speed = 0;
+            nlj_arrived(g, sx, sz, sh);
+            g->trainCool = 99.0f;
+            g->travelReq = 0;
+            F.travelPh = 0;
+            F.fade = 1.0f;
+            plat_log("SGB-NL trein naar %.0f,%.0f", sx, sz);
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ eigen huis: laptop-scherm */
 
 static const char *HOME_NAMES[HOME_LEVELS] = {"SMALL HOUSE", "FAMILY HOUSE", "VILLA"};
@@ -2985,6 +3095,7 @@ static void menu_tap(float x, float y, int phase) {
     if (F.state == ST_DEALER) { dealer_tap(x, y, phase); return; }
     if (F.state == ST_HOME) { home_tap(x, y, phase); return; }
     if (F.state == ST_BIZ) { biz_tap(x, y, phase); return; }
+    if (F.state == ST_BUSLINE) { busline_tap(x, y, phase); return; }
     if (F.state == ST_CUSTOMS) { customs_tap(x, y, phase); return; }
     if (F.state == ST_NLLOAD) {
         if (F.job.err && phase == TOUCH_END) {
@@ -4043,11 +4154,11 @@ void fe_frame(double now) {
         if (mp_mode() == MP_CLIENT) mp_try_enter_world();
         if ((ev = mp_event()) != NULL && F.state == ST_GAME) game_message(&F.G, ev, 3.0f);
     }
-    if (F.mode == 1 && (F.state == ST_GAME || F.state == ST_PAUSE || F.state == ST_BIGMAP)) ns_update(F.G.p.x, F.G.p.z);
+    if (F.mode == 1 && !F.G.eu && (F.state == ST_GAME || F.state == ST_PAUSE || F.state == ST_BIGMAP || F.state == ST_BUSLINE)) ns_update(F.G.p.x, F.G.p.z);
     if (!F.at) pad_tick(dt);
     glViewport(g_vpX, g_vpY, g_vpW > 0 ? g_vpW : R->W, g_vpH > 0 ? g_vpH : R->H);
     panel_off();
-    if (panel_state(F.state) && F.state != ST_PAUSE && F.state != ST_SHOP && F.state != ST_BIZ && F.state != ST_HOME &&
+    if (panel_state(F.state) && F.state != ST_PAUSE && F.state != ST_SHOP && F.state != ST_BIZ && F.state != ST_BUSLINE && F.state != ST_HOME &&
         F.state != ST_DEALER && F.state != ST_CUSTOMS && !(F.state == ST_MISSIONS && F.missionsFrom == ST_PAUSE)) panel_on();
     glClearColor(0, 0, 0, R->vr.active ? 0.0f : 1.0f);   /* VR: UI-laag is doorzichtig waar niets getekend wordt */
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -4155,6 +4266,9 @@ void fe_frame(double now) {
             set_state(ST_GAME);
         }
         break;
+    case ST_BUSLINE:
+        draw_busline();
+        break;
     case ST_HOME:
         draw_home();
         if (F.at && F.st > 1.0f) {
@@ -4210,6 +4324,8 @@ void fe_frame(double now) {
             if (F.G.customsOpen) { F.G.customsOpen = 0; F.shopMsg[0] = 0; set_state(ST_CUSTOMS); }
             if (F.G.homeMenuOpen) { F.G.homeMenuOpen = 0; F.shopMsg[0] = 0; set_state(ST_HOME); }
             if (F.G.bizOpen) { F.bizShop = F.G.bizOpen - 1; F.G.bizOpen = 0; F.shopMsg[0] = 0; set_state(ST_BIZ); }
+            if (F.G.busMenu && F.mode == 1 && F.state == ST_GAME) { F.G.busMenu = 0; set_state(ST_BUSLINE); }
+            if (F.mode == 1) travel_tick(dt);
             if (!F.at && F.mode == 0) {
                 int i, done = 0;
                 for (i = 0; i < NMISSIONS; i++) if (F.G.completed[i]) done |= 1 << i;
@@ -4345,6 +4461,7 @@ void fe_key_command(int cmd) {
     switch (F.state) {
     case ST_GAME: set_state(ST_PAUSE); save_all(); break;
     case ST_PAUSE: case ST_BIGMAP: case ST_SHOP: case ST_DEALER: case ST_HOME: case ST_BIZ: set_state(ST_GAME); save_all(); break;
+    case ST_BUSLINE: set_state(ST_GAME); break;
     case ST_CUSTOMS: set_state(ST_GAME); save_all(); break;
     case ST_SETTINGS: set_state(F.prevState == ST_PAUSE ? ST_PAUSE : ST_MENU); break;
     case ST_MISSIONS: set_state(F.missionsFrom == ST_PAUSE ? ST_PAUSE : ST_MENU); break;

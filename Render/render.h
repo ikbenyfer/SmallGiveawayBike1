@@ -59,6 +59,8 @@ typedef struct {
     GMesh homeExt[3], homeInt[3], homeGar[4];   /* eigen huis: buiten, binnen, ondergrondse garage */
     GMesh decor[3][5];                            /* luxe spullen uit BLING, per huisgrootte */
     GMesh treeHi[3], treeLo[3];                   /* v7.1.0 PRO-bomen (PRO_TREE_KINDS) */
+    GMesh bus, plane;                             /* v7.4.0 REAL NL: bus en vliegtuig */
+    Tex euTex; int euTried, euOk;                 /* v7.4.0: Europakaart onder de vlucht */
     struct RWorld {
         GMesh ground;
         GMesh chunk[RW_SLOTS];

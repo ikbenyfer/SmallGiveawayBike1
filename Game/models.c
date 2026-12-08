@@ -834,3 +834,79 @@ void model_spoiler(MeshB *m) {
         blob(m, v3(0.95f * k, 1.15f, -0.02f), v3(0.015f, 0.09f, 0.24f), 0.4f, 0.4f, 6, 4, dark);
     }
 }
+
+/* ------------------------------------------------------------------ v7.4.0: bus en vliegtuig (REAL NL) */
+
+void model_bus(MeshB *m) {
+    Col body = col(238, 238, 232), stripe = col(200, 40, 46), glass = col(36, 52, 74), dark = col(26, 26, 30);
+    SQ s;
+    int k;
+    m->ao = 0.25f;
+    g_meshMat = MAT_PAINT;
+    s = sq(v3(0, 1.75f, 0), v3(1.25f, 1.3f, 5.2f), 0.12f, 0.06f, body);
+    s.su = 24; s.sv = 8; mb_sq(m, &s);
+    m->ao = 0;
+    blob(m, v3(0, 0.75f, 0), v3(1.265f, 0.16f, 5.0f), 0.2f, 0.1f, 16, 3, stripe);          /* rode band onderaan */
+    blob(m, v3(0, 3.04f, -0.4f), v3(0.8f, 0.07f, 3.2f), 0.4f, 0.3f, 12, 3, col(200, 200, 196));   /* airco op het dak */
+    g_meshMat = MAT_GLASS;
+    for (k = -1; k <= 1; k += 2) {
+        mb_box(m, v3(1.262f * k - 0.02f, 1.45f, -4.6f), v3(1.262f * k + 0.02f, 2.6f, 4.3f), glass, 0);   /* ramen */
+    }
+    mb_box(m, v3(-1.1f, 1.05f, 5.17f), v3(1.1f, 2.75f, 5.24f), glass, 0);    /* voorruit */
+    mb_box(m, v3(-1.0f, 1.7f, -5.24f), v3(1.0f, 2.6f, -5.17f), glass, 0);   /* achterruit */
+    /* deuren rechts (-x): voor en midden */
+    mb_box(m, v3(-1.29f, 0.45f, 3.0f), v3(-1.25f, 2.7f, 4.3f), col(20, 30, 44), 0);
+    mb_box(m, v3(-1.29f, 0.45f, -1.2f), v3(-1.25f, 2.7f, 0.1f), col(20, 30, 44), 0);
+    g_meshMat = MAT_DEFAULT;
+    mb_box(m, v3(-0.95f, 2.78f, 5.18f), v3(0.95f, 3.0f, 5.27f), col_e(255, 160, 40, 255), 0);   /* lijnfilmbord */
+    mb_box(m, v3(-1.2f, 0.35f, 5.15f), v3(1.2f, 0.62f, 5.3f), dark, 0);                         /* bumper */
+    mb_box(m, v3(-1.2f, 0.35f, -5.3f), v3(1.2f, 0.62f, -5.15f), dark, 0);
+    for (k = -1; k <= 1; k += 2) {
+        blob(m, v3(0.95f * k, 0.85f, 5.22f), v3(0.18f, 0.1f, 0.04f), 0.5f, 0.5f, 8, 3, col_e(255, 245, 210, 255));
+        blob(m, v3(1.0f * k, 1.0f, -5.22f), v3(0.12f, 0.22f, 0.04f), 0.5f, 0.5f, 8, 3, col_e(230, 30, 30, 200));
+        blob(m, v3(1.38f * k, 2.3f, 4.9f), v3(0.08f, 0.16f, 0.06f), 0.5f, 0.5f, 6, 3, dark);   /* spiegels */
+    }
+    car_wheels(m, 1.08f, 3.4f, -3.0f, 0.5f, 0.5f, col(180, 182, 188));
+}
+
+void model_plane(MeshB *m) {
+    Col white = col(240, 240, 244), grey = col(186, 190, 198), accent = col(240, 130, 30), glass = col(30, 40, 60), dark = col(40, 40, 46);
+    int k;
+    g_meshMat = MAT_PAINT;
+    m->ao = 0.2f;
+    mb_capsule(m, v3(0, 2.3f, -6.2f), v3(0, 2.3f, 6.0f), 0.95f, 1.05f, 14, white);   /* romp */
+    m->ao = 0;
+    blob(m, v3(0, 2.1f, 6.4f), v3(0.95f, 0.85f, 1.0f), 0.6f, 0.6f, 14, 8, white);   /* neus */
+    blob(m, v3(0, 2.5f, -6.9f), v3(0.6f, 0.55f, 1.1f), 0.5f, 0.5f, 12, 6, white);   /* staart */
+    blob(m, v3(0, 1.55f, 0), v3(1.0f, 0.12f, 6.0f), 0.3f, 0.2f, 16, 3, accent);   /* streep */
+    g_meshMat = MAT_GLASS;
+    blob(m, v3(0, 2.65f, 7.0f), v3(0.62f, 0.22f, 0.35f), 0.5f, 0.5f, 10, 4, glass);   /* cockpit */
+    for (k = -1; k <= 1; k += 2) mb_box(m, v3(1.02f * k - 0.03f, 2.45f, -5.0f), v3(1.02f * k + 0.03f, 2.7f, 5.0f), col_e(60, 70, 90, 40), 0);   /* raampjes */
+    g_meshMat = MAT_PAINT;
+    /* vleugels, iets naar achteren */
+    for (k = -1; k <= 1; k += 2) {
+        float x0 = 0.8f * k, x1 = 7.2f * k;
+        V3 a = v3(x0, 1.85f, 1.8f), b = v3(x1, 2.15f, -1.4f), c = v3(x1, 2.15f, -2.4f), d = v3(x0, 1.85f, -1.6f);
+        mb_quad(m, a, b, c, d, v3(0, 1, 0), grey);
+        mb_quad(m, v3(a.x, a.y - 0.18f, a.z), v3(b.x, b.y - 0.1f, b.z), v3(c.x, c.y - 0.1f, c.z), v3(d.x, d.y - 0.18f, d.z), v3(0, -1, 0), grey);
+        mb_quad(m, a, b, v3(b.x, b.y - 0.1f, b.z), v3(a.x, a.y - 0.18f, a.z), v3(0, 0, 1), grey);
+        mb_box(m, v3(x1 - 0.12f * k - 0.06f, 2.1f, -2.4f), v3(x1 - 0.12f * k + 0.06f, 2.9f, -1.6f), accent, 0);   /* winglet */
+        mb_capsule(m, v3(3.2f * k, 1.25f, -0.6f), v3(3.2f * k, 1.25f, 1.6f), 0.5f, 0.5f, 12, white);   /* motor */
+        mb_cyl(m, v3(3.2f * k, 1.25f, 1.95f), 0.42f, 0.1f, 12, 2, dark, dark, 1);
+        mb_box(m, v3(3.2f * k - 0.06f, 1.6f, -0.3f), v3(3.2f * k + 0.06f, 1.95f, 1.0f), grey, 0);   /* ophanging */
+        /* stabilo */
+        mb_quad(m, v3(0.3f * k, 2.6f, -5.6f), v3(3.0f * k, 2.75f, -7.0f), v3(3.0f * k, 2.75f, -7.6f), v3(0.3f * k, 2.6f, -7.1f), v3(0, 1, 0), grey);
+        mb_quad(m, v3(0.3f * k, 2.5f, -5.6f), v3(3.0f * k, 2.65f, -7.0f), v3(3.0f * k, 2.65f, -7.6f), v3(0.3f * k, 2.5f, -7.1f), v3(0, -1, 0), grey);
+    }
+    /* richtingsroer */
+    mb_box(m, v3(-0.08f, 2.9f, -7.6f), v3(0.08f, 5.4f, -6.2f), accent, 0);
+    g_meshMat = MAT_DEFAULT;
+    /* landingsgestel */
+    mb_box(m, v3(-0.06f, 0.35f, 5.4f), v3(0.06f, 1.5f, 5.55f), dark, 0);
+    mb_wheel(m, v3(0, 0.35f, 5.5f), 0.35f, 0.2f, col(22, 22, 25), grey, 4);
+    for (k = -1; k <= 1; k += 2) {
+        mb_box(m, v3(1.3f * k - 0.07f, 0.45f, -0.7f), v3(1.3f * k + 0.07f, 1.6f, -0.5f), dark, 0);
+        mb_wheel(m, v3(1.3f * k, 0.45f, -0.6f), 0.45f, 0.3f, col(22, 22, 25), grey, 4);
+    }
+    blob(m, v3(0, 5.3f, -6.9f), v3(0.08f, 0.08f, 0.08f), 0.5f, 0.5f, 6, 3, col_e(255, 40, 40, 255));   /* lampje */
+}
