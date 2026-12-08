@@ -2059,7 +2059,7 @@ static void key_rect(int row, int col, float *x, float *y, float *w, float *h) {
     *y = 182.0f + row * 60.0f;
 }
 
-static void start_rect(int i, float *x, float *y) { *x = 610.0f + (i & 1) * 199.0f; *y = 112.0f + (i / 2) * 50.0f; }
+static void start_rect(int i, float *x, float *y) { *x = 610.0f + (i & 1) * 199.0f; *y = 106.0f + (i / 2) * 44.0f; }   /* v7.4.0: 4 rijen (ook SCHIPHOL) */
 
 static int nl_key_at(float px, float py) {
     int r, c;
@@ -2074,9 +2074,9 @@ static int nl_key_at(float px, float py) {
     if (px >= 34 && px < 294 && py >= 430 && py < 500) return KEY_PLAY;
     if (px >= 314 && px < 574 && py >= 430 && py < 500) return KEY_DL;
     if (px >= 20 && px < 220 && py >= 680 && py < 745) return KEY_BACK;
-    for (r = 0; r < ns_pack_nstarts() && r < 6; r++) {
+    for (r = 0; r < ns_pack_nstarts() && r < 8; r++) {
         start_rect(r, &x, &y);
-        if (px >= x && px < x + 192 && py >= y && py < y + 44) return 500 + r;
+        if (px >= x && px < x + 192 && py >= y && py < y + 40) return 500 + r;
     }
     for (r = 0; r < AREA_ROWS; r++) {
         int i = F.areaPage * AREA_ROWS + r;
@@ -2155,15 +2155,18 @@ static void draw_nl_input(void) {
     /* rechts boven: ingebouwd */
     ui_text(R, "BUILT IN: HEEMSKERK + BEVERWIJK", 610, 76, 22, 1.0f, 0.85f, 0.4f, 1, 0);
     if (ns_pack_nstarts() == 0) ui_text(R, "(map pack missing)", 610, 112, 16, 1, 0.5f, 0.5f, 1, 0);
-    for (i = 0; i < ns_pack_nstarts() && i < 6; i++) {
+    for (i = 0; i < ns_pack_nstarts() && i < 8; i++) {
         double rx, ry;
         const char *nm = ns_pack_start(i, &rx, &ry);
         float ns2, nw;
+        int air = strstr(nm, "Schiphol") != NULL, pr = F.pressed == 500 + i;
         start_rect(i, &x, &y);
-        ui_rect(R, x, y, 192, 44, F.pressed == 500 + i ? 0.6f : 0.1f, F.pressed == 500 + i ? 0.1f : 0.3f, 0.12f, 0.9f);
+        if (air) ui_rect(R, x, y, 192, 40, pr ? 0.6f : 0.1f, pr ? 0.1f : 0.35f, pr ? 0.1f : 0.8f, 0.95f);   /* blauw: vliegveld */
+        else ui_rect(R, x, y, 192, 40, pr ? 0.6f : 0.1f, pr ? 0.1f : 0.3f, 0.12f, 0.9f);
+        if (air) nm = "SCHIPHOL (plane)";
         nw = ui_text_w(R, nm, 17);
         ns2 = nw > 176 ? 17.0f * 176.0f / nw : 17.0f;
-        ui_text(R, nm, x + 96, y + 12 + (17 - ns2) * 0.5f, ns2, 1, 1, 1, 1, 1);
+        ui_text(R, nm, x + 96, y + 10 + (17 - ns2) * 0.5f, ns2, 1, 1, 1, 1, 1);
     }
     /* rechts onder: gedownload */
     for (i = 0; i < F.nAreas; i++) totalMB += F.areas[i].kb / 1024.0f;
@@ -2222,7 +2225,7 @@ static void nl_input_tap(float x, float y, int phase) {
         if (F.areaPage > 0) F.areaPage--;
     } else if (k == KEY_PGDN) {
         if ((F.areaPage + 1) * AREA_ROWS < F.nAreas) F.areaPage++;
-    } else if (k >= 500 && k < 506) {
+    } else if (k >= 500 && k < 508) {
         double rx, ry;
         const char *nm = ns_pack_start(k - 500, &rx, &ry);
         if (nm) nl_play_at(rx, ry, nm, F.nlInFrom);

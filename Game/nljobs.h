@@ -22,8 +22,8 @@ enum { VSP_NONE = 0, VSP_TAXI = 1, VSP_BUS = 2, VSP_PLANE = 3 };
 #define EU_SCALE 100.0f
 
 /* RD-coordinaten */
-#define NL_SCHIPHOL_RX 115614.0
-#define NL_SCHIPHOL_RY 480229.0
+#define NL_SCHIPHOL_RX 112370.0   /* Schiphol Plaza (Aankomstpassage) */
+#define NL_SCHIPHOL_RY 480355.0
 #define NL_BEVSTATION_RX 105150.0
 #define NL_BEVSTATION_RY 499190.0
 

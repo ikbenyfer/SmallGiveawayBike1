@@ -132,7 +132,7 @@ for (tx, ty) in tiles_in:
             grow.add((tx + dx, ty + dy))
 tiles_in = {t for t in grow if tx0 <= t[0] <= tx1 and ty0 <= t[1] <= ty1}
 # v7.4.0: losse gebieden buiten de gemeenten (RD-rechthoek): Schiphol (vliegtuigmissie, trein vanaf Beverwijk)
-EXTRA = [("Schiphol", 113500, 479000, 117000, 482500)]
+EXTRA = [("Schiphol", 110500, 478000, 117000, 482500)]   # terminal/Plaza (112.4k, 480.3k) t/m Schiphol-Oost
 HB_T = (tx0, ty0, tx1, ty1)   # de overzichtskaart blijft alleen Heemskerk + Beverwijk
 for nm, ex0, ey0, ex1, ey1 in EXTRA:
     for ty in range(int(ey0 // TILE), int((ey1 - 1) // TILE) + 1):
@@ -397,6 +397,22 @@ for g in ("Heemskerk", "Beverwijk"):
         start += 100
         if start >= d["response"]["numFound"] or not docs:
             break
+# v7.4.0: postcodes op Schiphol binnen de losse gebieden (bijv. 1118AX = Schiphol Plaza)
+for nm, ex0, ey0, ex1, ey1 in EXTRA:
+    start = 0
+    while True:
+        url = ("https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=*&fq=type:postcode&fq=woonplaatsnaam:%s&rows=100&start=%d&fl=postcode,centroide_rd" % (nm, start))
+        d = get_json(url, "pc_%s_%d.json" % (nm, start))
+        docs = d["response"]["docs"]
+        for doc in docs:
+            pt = doc.get("centroide_rd", "")
+            if "(" in pt and doc.get("postcode"):
+                x, y = map(float, pt[pt.index("(") + 1:pt.index(")")].split())
+                if ex0 <= x < ex1 and ey0 <= y < ey1:
+                    pcs[doc["postcode"]] = (x, y)
+        start += 100
+        if start >= d["response"]["numFound"] or not docs:
+            break
 print("postcodes:", len(pcs))
 
 starts = []
@@ -406,7 +422,7 @@ for label, q in (("Beverwijk - centrum (Breestraat)", "Breestraat Beverwijk"),
                  ("Station Heemskerk", "Stationsplein Heemskerk"),
                  ("Wijk aan Zee", "Voorstraat Wijk aan Zee"),
                  ("Beverwijkse Bazaar", "Montageweg Beverwijk"),
-                 ("Schiphol Airport", "Stationsplein-ZW Schiphol")):
+                 ("Schiphol Airport", "Aankomstpassage Schiphol")):
     d = get_json("https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=%s&rows=1&fl=centroide_rd,weergavenaam" % urllib.parse.quote(q), "start_%s.json" % q.replace(" ", "_"))
     docs = d["response"]["docs"]
     if docs and "centroide_rd" in docs[0]:

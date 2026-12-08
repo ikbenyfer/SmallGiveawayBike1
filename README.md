@@ -14,6 +14,12 @@ Na elke wijziging op `main` maakt GitHub Actions automatisch een nieuwe release 
 - **Linux:** `SmallGiveawayBike1-Linux.tar.gz`
 - **Android:** `SmallGiveawayBike1-Android.apk`
 
+## v7.4.1: Schiphol bij de echte terminal + startknop
+
+- Het Schiphol-gebied ligt nu bij de echte terminal en Schiphol Plaza. Het oude punt lag bij Schiphol-Oost, ongeveer 3 km ernaast. Het kaartpakket bevat nu de hele terminal en Schiphol-Oost.
+- Op het postcodescherm staat een blauwe knop **SCHIPHOL (plane)**. Daarmee start je direct bij het vliegtuig.
+- Schiphol-postcodes, zoals **1118 AX** (Schiphol Plaza), werken nu ook offline.
+
 ## v7.4.0: taxi, bus en vliegen door Europa in REAL NL (ook in VR)
 
 Nieuw in de REAL NL-modus (Heemskerk en Beverwijk, het meegeleverde kaartpakket):
